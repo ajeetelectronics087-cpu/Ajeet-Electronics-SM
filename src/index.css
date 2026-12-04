@@ -1,0 +1,667 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    margin: 0;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: #f8fafc;
+    color: #0f172a;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  input,
+  select,
+  textarea {
+    transition:
+      border-color 170ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 170ms cubic-bezier(0.16, 1, 0.3, 1),
+      background-color 170ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  input:focus,
+  select:focus,
+  textarea:focus {
+    outline: none;
+    border-color: #347ee8;
+    box-shadow: 0 0 0 3px rgba(52, 126, 232, 0.14);
+  }
+
+  button {
+    transition:
+      transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+      background-color 160ms ease,
+      border-color 160ms ease,
+      color 160ms ease,
+      box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      opacity 160ms ease;
+  }
+
+  button:active:not(:disabled) {
+    transform: scale(0.988);
+  }
+}
+
+/* Solar Startup Splash Animations */
+.welcome-animation {
+  background: radial-gradient(circle at 50% 18%, #315d78 0%, #18354b 48%, #0b1725 100%);
+  animation: splashFadeIn 0.35s ease both;
+}
+
+.splash-stars {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.66) 1px, transparent 1.5px);
+  background-size: 47px 43px;
+  opacity: 0.28;
+}
+
+.welcome-sun {
+  background: #ffd15b;
+  box-shadow: 0 0 0 0 rgba(255, 209, 91, 0.25), 0 0 48px #ffc247;
+  opacity: 0.2;
+  animation: sunRise 4.8s ease forwards;
+}
+
+.welcome-sun::before {
+  content: "";
+  position: absolute;
+  inset: -17px;
+  border: 2px dashed rgba(255, 209, 91, 0.53);
+  border-radius: 50%;
+  animation: sunSpin 12s linear infinite;
+}
+
+.welcome-cloud {
+  opacity: 0.2;
+  animation: cloudDrift 4.8s ease forwards;
+}
+
+.house-roof {
+  width: 0;
+  height: 0;
+  border-left: 145px solid transparent;
+  border-right: 145px solid transparent;
+  border-bottom: 102px solid #e9a957;
+  filter: drop-shadow(0 5px 0 #b87939);
+}
+
+.house-body {
+  background: linear-gradient(120deg, #f7fbff, #dce9f3);
+  border: 5px solid #b9cddd;
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.33);
+}
+
+.house-window {
+  background: #203d54;
+  border: 5px solid #a7c3d8;
+  box-shadow: inset 0 0 0 2px #45657d;
+  transition: background 0.3s ease;
+}
+
+.house-window::before,
+.house-window::after {
+  content: "";
+  position: absolute;
+  background: #a7c3d8;
+}
+
+.house-window::before {
+  width: 4px;
+  height: 100%;
+  left: 50%;
+}
+
+.house-window::after {
+  height: 4px;
+  width: 100%;
+  top: 50%;
+}
+
+.lights-on .house-window {
+  background: #ffe58a;
+  box-shadow: 0 0 18px 5px #ffd85b;
+  animation: windowGlow 0.6s ease 0s both;
+}
+
+.solar-roof {
+  transform: translateY(-220px) rotate(-8deg);
+  opacity: 0;
+  animation: panelsLand 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) 1.15s forwards;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.33);
+}
+
+.solar-roof span {
+  flex: 1;
+  border: 1px solid #76b8e9;
+  background: repeating-linear-gradient(90deg, transparent 0 13px, #8ac7f0 14px 15px),
+    linear-gradient(145deg, #2263a0, #102c58);
+}
+
+.grid-pole {
+  background: linear-gradient(90deg, #9aaebe, #526c80);
+  opacity: 0;
+  animation: poleAppear 0.4s ease 0s forwards;
+}
+
+.grid-pole::before {
+  content: "";
+  position: absolute;
+  left: -34px;
+  top: 12px;
+  width: 77px;
+  height: 7px;
+  background: #a7bdcc;
+  border-radius: 5px;
+  box-shadow: 0 16px 0 -1px #819cad;
+}
+
+.grid-pole::after {
+  content: "";
+  position: absolute;
+  left: -30px;
+  top: 20px;
+  width: 2px;
+  height: 210px;
+  background: #8bb7d1;
+  box-shadow: 30px 0 #8bb7d1;
+}
+
+.grid-cable {
+  background: #74e5ff;
+  box-shadow: 0 0 12px #62e5ff;
+  transform-origin: right;
+  animation: gridConnect 0.65s ease 3.45s forwards;
+}
+
+.welcome-inverter,
+.welcome-battery {
+  background: linear-gradient(145deg, #f5f9fc, #cbdbe7);
+  box-shadow: 0 9px 24px rgba(0, 0, 0, 0.33);
+  opacity: 0;
+  animation: deviceAppear 0.45s ease 2.25s forwards;
+}
+
+.battery-level::after {
+  content: "";
+  display: block;
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, #23bd6c, #8ce66a);
+  border-radius: 9px;
+  animation: batteryFill 1.45s ease 2.75s forwards;
+}
+
+.energy-path {
+  background: #71f3ff;
+  box-shadow: 0 0 12px #71f3ff;
+  animation: energyDrop 0.8s ease 2.15s forwards;
+}
+
+.energy-path::after {
+  content: "✦  ✦  ✦";
+  position: absolute;
+  left: -23px;
+  top: 0;
+  color: #a8f8ff;
+  font-size: 17px;
+  white-space: nowrap;
+  animation: energySpark 0.7s linear 2.2s infinite;
+}
+
+.grid-energy {
+  background: #8af4ff;
+  box-shadow: 0 0 12px #8af4ff;
+  animation: gridPower 0.6s ease 3.65s forwards;
+}
+
+.power-flow {
+  opacity: 0;
+  animation: captionIn 0.4s ease 3.3s forwards;
+}
+
+.welcome-caption {
+  opacity: 0;
+  animation: captionIn 0.5s ease 3.8s forwards;
+}
+
+.welcome-subtitle {
+  opacity: 0;
+  animation: captionIn 0.5s ease 4s forwards;
+}
+
+@keyframes splashFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes sunRise {
+  0% { opacity: 0; transform: scale(0.4); }
+  35%, 100% {
+    opacity: 1;
+    transform: scale(1);
+    box-shadow: 0 0 0 18px rgba(255, 209, 91, 0.15), 0 0 65px #ffc247;
+  }
+}
+
+@keyframes sunSpin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes cloudDrift {
+  0% { opacity: 0; transform: translateX(-35px); }
+  30%, 100% { opacity: 0.35; transform: translateX(20px); }
+}
+
+@keyframes panelsLand {
+  0% { opacity: 0; transform: translateY(-220px) rotate(-8deg); }
+  75% { opacity: 1; transform: translateY(8px) rotate(1deg); }
+  100% { opacity: 1; transform: translateY(0) rotate(0); }
+}
+
+@keyframes poleAppear {
+  to { opacity: 1; }
+}
+
+@keyframes gridConnect {
+  to { width: 180px; }
+}
+
+@keyframes deviceAppear {
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes energyDrop {
+  to { height: 150px; }
+}
+
+@keyframes energySpark {
+  to { transform: translateY(110px); opacity: 0.3; }
+}
+
+@keyframes batteryFill {
+  to { width: 100%; }
+}
+
+@keyframes gridPower {
+  to { width: 190px; }
+}
+
+@keyframes captionIn {
+  to { opacity: 1; }
+}
+
+@keyframes windowGlow {
+  0% { background: #203d54; }
+  100% { background: #ffe58a; box-shadow: 0 0 18px 5px #ffd85b; }
+}
+
+/* Login Brand Logo & Text Transitions */
+.login-logo-card {
+  position: relative;
+  overflow: hidden;
+  animation: loginLogoEnter 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+  box-shadow: 0 12px 28px rgba(7, 15, 26, 0.24), 0 0 0 1px rgba(255, 255, 255, 0.28);
+  transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.login-logo-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 28%,
+    rgba(255, 255, 255, 0.65) 50%,
+    transparent 72%
+  );
+  transform: translateX(-140%);
+  animation: loginLogoSheen 4.8s cubic-bezier(0.4, 0, 0.2, 1) 0.75s infinite;
+  pointer-events: none;
+}
+
+.login-logo-card:hover {
+  transform: translateY(-3px) scale(1.025);
+  box-shadow: 0 20px 38px rgba(7, 15, 26, 0.34), 0 0 0 2px rgba(251, 191, 36, 0.45);
+}
+
+.login-logo-img {
+  transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.login-logo-card:hover .login-logo-img {
+  transform: scale(1.03);
+}
+
+.login-brand-title {
+  animation: loginTextEnter 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.14s both;
+}
+
+.login-brand-desc {
+  animation: loginTextEnter 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.24s both;
+}
+
+@keyframes loginLogoEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes loginLogoSheen {
+  0%,
+  55% {
+    transform: translateX(-140%);
+  }
+  85%,
+  100% {
+    transform: translateX(140%);
+  }
+}
+
+@keyframes loginTextEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Corporate SaaS Solar Login Surface (Deep Emerald, Pure White, Dark Graphite, Subtle Solar Gold) */
+.ae-login-shell {
+  font-family: 'Plus Jakarta Sans', Arial, Helvetica, sans-serif;
+  background-color: #f4f7f5;
+  background-image:
+    radial-gradient(52% 45% at 12% 8%, rgba(6, 95, 70, 0.08) 0%, transparent 70%),
+    radial-gradient(48% 44% at 90% 10%, rgba(217, 119, 6, 0.09) 0%, transparent 68%),
+    linear-gradient(180deg, #f8faf9 0%, #eff4f1 100%);
+}
+
+.ae-login-grid-overlay {
+  background-image:
+    linear-gradient(rgba(15, 23, 42, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(15, 23, 42, 0.035) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 85% 80% at 50% 45%, rgba(0, 0, 0, 0.85) 20%, transparent 82%);
+  -webkit-mask-image: radial-gradient(ellipse 85% 80% at 50% 45%, rgba(0, 0, 0, 0.85) 20%, transparent 82%);
+}
+
+.ae-display-font {
+  font-family: 'Outfit', 'Plus Jakarta Sans', sans-serif;
+}
+
+.ae-saas-card {
+  background-color: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  box-shadow:
+    0 24px 60px -16px rgba(6, 78, 59, 0.16),
+    0 4px 18px -4px rgba(15, 23, 42, 0.06);
+}
+
+.ae-saas-brand-pane {
+  background:
+    radial-gradient(90% 65% at 15% 10%, rgba(16, 185, 129, 0.22) 0%, transparent 65%),
+    radial-gradient(75% 55% at 92% 90%, rgba(245, 158, 11, 0.14) 0%, transparent 65%),
+    linear-gradient(155deg, #064e3b 0%, #0a3b30 48%, #111827 100%);
+}
+
+.ae-saas-input {
+  background-color: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #111827;
+  transition:
+    border-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ae-saas-input::placeholder {
+  color: #94a3b8;
+}
+
+.ae-saas-input:hover:not(:focus) {
+  border-color: #94a3b8;
+}
+
+.ae-saas-input:focus {
+  outline: none;
+  border-color: #047857;
+  background-color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(4, 120, 87, 0.15);
+}
+
+.ae-auth-card {
+  animation: aeAuthCardEnter 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ae-view-switch {
+  animation: aeViewSwitch 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.ae-shell-enter {
+  animation: aeShellEnter 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ae-fade-up {
+  animation: aeFadeUp 230ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.ae-modal-backdrop {
+  animation: aeFadeIn 170ms ease-out both;
+}
+
+.ae-modal-panel {
+  animation: aeModalEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.ae-toast-enter {
+  animation: aeToastEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+@keyframes aeFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes aeShellEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.994);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes aeAuthCardEnter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes aeViewSwitch {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes aeFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes aeModalEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.976);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes aeToastEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.ae-mascot-breathe {
+  animation: aeMascotBreathe 3.6s ease-in-out infinite;
+  transform-origin: 120px 148px;
+  will-change: transform;
+}
+
+.ae-mascot-weep {
+  animation: aeMascotWeep 680ms cubic-bezier(0.36, 0.07, 0.19, 0.97) 2;
+  transform-origin: 120px 128px;
+  will-change: transform;
+}
+
+.ae-mascot-laugh {
+  animation: aeMascotLaugh 420ms cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  transform-origin: 120px 148px;
+  will-change: transform;
+}
+
+.ae-tear-drop-left {
+  animation: aeTearDrop 950ms cubic-bezier(0.4, 0, 0.7, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.ae-tear-drop-right {
+  animation: aeTearDrop 950ms cubic-bezier(0.4, 0, 0.7, 1) 420ms infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes aeMascotBreathe {
+  0%,
+  100% {
+    transform: translateY(0px) scaleY(1);
+  }
+  50% {
+    transform: translateY(-3px) scaleY(1.018);
+  }
+}
+
+@keyframes aeMascotWeep {
+  0%,
+  100% {
+    transform: translateX(0) translateY(0) rotate(0deg);
+  }
+  20% {
+    transform: translateX(-6px) translateY(2px) rotate(-4deg);
+  }
+  40% {
+    transform: translateX(6px) translateY(1px) rotate(4deg);
+  }
+  60% {
+    transform: translateX(-4px) translateY(3px) rotate(-2.5deg);
+  }
+  80% {
+    transform: translateX(4px) translateY(1px) rotate(2.5deg);
+  }
+}
+
+@keyframes aeMascotLaugh {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  45% {
+    transform: translateY(-9px) scale(1.045, 0.96);
+  }
+  75% {
+    transform: translateY(1px) scale(0.985, 1.025);
+  }
+}
+
+@keyframes aeTearDrop {
+  0% {
+    opacity: 0;
+    transform: translateY(0px) scale(0.7);
+  }
+  20% {
+    opacity: 0.95;
+    transform: translateY(4px) scale(1);
+  }
+  80% {
+    opacity: 0.9;
+    transform: translateY(22px) scale(0.95);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(28px) scale(0.75);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .welcome-animation *,
+  .login-logo-card,
+  .login-logo-card::after,
+  .login-brand-title,
+  .login-brand-desc,
+  .ae-auth-card,
+  .ae-view-switch,
+  .ae-shell-enter,
+  .ae-fade-up,
+  .ae-modal-backdrop,
+  .ae-modal-panel,
+  .ae-toast-enter,
+  .ae-mascot-breathe,
+  .ae-mascot-weep,
+  .ae-mascot-laugh,
+  .ae-tear-drop-left,
+  .ae-tear-drop-right {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+  }
+
+  .ae-flip-inner,
+  .ae-tilt-frame {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Ajeet Electronics SM",
+  "description": "Solar business inventory, stock inward/outward, serial tracking, vendor directory, and GST quotation management powered by Firebase.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

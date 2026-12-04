@@ -1,0 +1,590 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted registry of administrator accounts.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the administrator.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified administrator email address.",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "name": {
+          "type": "string",
+          "description": "Administrator display name.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "mobile": {
+          "type": "string",
+          "description": "Administrator 10-digit mobile number or empty.",
+          "maxLength": 15
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin record was created."
+        }
+      },
+      "required": ["uid", "email", "name", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User profile, approval workflow status, and role metadata.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Full name of the staff member or admin.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified Google account email.",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "mobile": {
+          "type": "string",
+          "description": "10-digit mobile number for staff identification.",
+          "maxLength": 15
+        },
+        "role": {
+          "type": "string",
+          "enum": ["Admin", "Staff"],
+          "description": "Access control role."
+        },
+        "approved": {
+          "type": "boolean",
+          "description": "Whether the account is approved to access inventory."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"],
+          "description": "Onboarding approval workflow status."
+        },
+        "lastLogin": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last sign-in."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when user profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update."
+        }
+      },
+      "required": ["uid", "name", "email", "role", "approved", "status", "createdAt", "updatedAt"]
+    },
+    "ReuseNumberPermission": {
+      "title": "ReuseNumberPermission",
+      "description": "One-time permission allowing a staff mobile number to re-register.",
+      "type": "object",
+      "properties": {
+        "mobile": {
+          "type": "string",
+          "description": "10-digit mobile number authorized for one-time reuse.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{10}$"
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "Admin UID who granted permission.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when permission was created."
+        }
+      },
+      "required": ["mobile", "createdBy", "createdAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Solar inventory product SKU and serial numbers.",
+      "type": "object",
+      "properties": {
+        "productKey": {
+          "type": "string",
+          "description": "Normalized composite lookup key.",
+          "minLength": 3,
+          "maxLength": 260
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Solar Panel", "Inverter", "Battery", "Other Item"],
+          "description": "Product category."
+        },
+        "brand": {
+          "type": "string",
+          "description": "Manufacturer or brand name.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "model": {
+          "type": "string",
+          "description": "Model or item description.",
+          "maxLength": 120
+        },
+        "spec": {
+          "type": "string",
+          "description": "Wattage, Ah capacity, or unit specification.",
+          "maxLength": 80
+        },
+        "qty": {
+          "type": "number",
+          "description": "Available stock quantity."
+        },
+        "serials": {
+          "type": "array",
+          "description": "Tracked unit serial numbers for inverters and batteries."
+        },
+        "branch": {
+          "type": "string",
+          "enum": ["gursahaiganj", "kanpur"],
+          "description": "Company branch identifier (Gursahaiganj or Kanpur)."
+        },
+        "searchTokens": {
+          "type": "array",
+          "description": "Normalized lowercase search index tokens for brand, model, spec, and serial numbers."
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "UID of the user who created the product record.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when product was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last product update."
+        }
+      },
+      "required": ["productKey", "category", "brand", "qty", "serials", "createdBy", "createdAt", "updatedAt"]
+    },
+    "StockHistoryEntry": {
+      "title": "StockHistoryEntry",
+      "description": "Stock inward or outward ledger transaction.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["IN", "OUT"],
+          "description": "Transaction direction."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Solar Panel", "Inverter", "Battery", "Other Item"],
+          "description": "Product category."
+        },
+        "productId": {
+          "type": "string",
+          "description": "Referenced product document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "product": {
+          "type": "string",
+          "description": "Formatted product display label.",
+          "minLength": 1,
+          "maxLength": 220
+        },
+        "brand": {
+          "type": "string",
+          "description": "Product brand name.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "qty": {
+          "type": "number",
+          "description": "Transaction quantity."
+        },
+        "party": {
+          "type": "string",
+          "description": "Supplier, vendor, or customer name.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "date": {
+          "type": "string",
+          "description": "Transaction date in YYYY-MM-DD format.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "details": {
+          "type": "string",
+          "description": "Serial numbers, replacement info, invoice/challan reference, and remarks.",
+          "maxLength": 2000
+        },
+        "user": {
+          "type": "string",
+          "description": "Display name or mobile of the user who recorded the entry.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "userUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user who recorded the entry.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userMobile": {
+          "type": "string",
+          "description": "Mobile number of the staff member.",
+          "maxLength": 15
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Verified", "Corrected"],
+          "description": "Audit status of the transaction."
+        },
+        "branch": {
+          "type": "string",
+          "enum": ["gursahaiganj", "kanpur"],
+          "description": "Company branch identifier (Gursahaiganj or Kanpur)."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Optional transaction total amount in INR."
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["Paid", "Pending", "Partial"],
+          "description": "Optional payment settlement status."
+        },
+        "searchTokens": {
+          "type": "array",
+          "description": "Normalized lowercase search index tokens for product, party, serials, and date."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when transaction was logged."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when transaction was last modified."
+        }
+      },
+      "required": ["type", "category", "productId", "product", "brand", "qty", "party", "date", "user", "userUid", "status", "createdAt", "updatedAt"]
+    },
+    "Vendor": {
+      "title": "Vendor",
+      "description": "Supplier, vendor, or customer directory entry.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Vendor or customer name.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "description": "Contact phone number.",
+          "maxLength": 20
+        },
+        "type": {
+          "type": "string",
+          "enum": ["Vendor", "Supplier", "Customer", "Other"],
+          "description": "Party classification."
+        },
+        "branch": {
+          "type": "string",
+          "enum": ["gursahaiganj", "kanpur"],
+          "description": "Company branch identifier (Gursahaiganj or Kanpur)."
+        },
+        "searchTokens": {
+          "type": "array",
+          "description": "Normalized lowercase search index tokens for party name, phone, and type."
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "UID of the creator.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when vendor was added."
+        }
+      },
+      "required": ["name", "type", "createdBy", "createdAt"]
+    },
+    "CompanyProfile": {
+      "title": "CompanyProfile",
+      "description": "Company profile and contact configuration.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Business name.",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "address": {
+          "type": "string",
+          "description": "Business address.",
+          "maxLength": 300
+        },
+        "gst": {
+          "type": "string",
+          "description": "GSTIN registration number.",
+          "maxLength": 15
+        },
+        "email": {
+          "type": "string",
+          "description": "Business contact email.",
+          "maxLength": 160
+        },
+        "phone": {
+          "type": "string",
+          "description": "Business phone number.",
+          "maxLength": 20
+        },
+        "website": {
+          "type": "string",
+          "description": "Business website URL.",
+          "maxLength": 200
+        },
+        "adminMobile": {
+          "type": "string",
+          "description": "Admin contact mobile number.",
+          "maxLength": 15
+        },
+        "kanpurAddress": {
+          "type": "string",
+          "description": "Kanpur branch address.",
+          "maxLength": 300
+        },
+        "kanpurPhone": {
+          "type": "string",
+          "description": "Kanpur branch contact phone number.",
+          "maxLength": 20
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "UID of the admin who updated the profile.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["name", "updatedBy", "updatedAt"]
+    },
+    "MobileClaim": {
+      "title": "MobileClaim",
+      "description": "PII-free registry mapping 10-digit mobile numbers to user UIDs to prevent duplicate staff signups.",
+      "type": "object",
+      "properties": {
+        "mobile": {
+          "type": "string",
+          "description": "10-digit mobile number.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{10}$"
+        },
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["Admin", "Staff"],
+          "description": "Role holding this mobile number."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when claim was created."
+        }
+      },
+      "required": ["mobile", "uid", "role", "createdAt"]
+    },
+    "PhoneLookup": {
+      "title": "PhoneLookup",
+      "description": "Lightweight lookup mapping a normalized 10-digit mobile number to the registered email and UID for login and password reset.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Registered email address associated with the phone number.",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": ["email", "uid"]
+    },
+    "BranchStats": {
+      "title": "BranchStats",
+      "description": "Pre-aggregated branch summary statistics for O(1) dashboard loading at 100k+ scale.",
+      "type": "object",
+      "properties": {
+        "branch": {
+          "type": "string",
+          "enum": ["gursahaiganj", "kanpur"],
+          "description": "Branch identifier."
+        },
+        "totalProducts": { "type": "number" },
+        "totalUnits": { "type": "number" },
+        "lowStockCount": { "type": "number" },
+        "outOfStockCount": { "type": "number" },
+        "todayDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "todayInQty": { "type": "number" },
+        "todayOutQty": { "type": "number" },
+        "todayInAmt": { "type": "number" },
+        "todayOutAmt": { "type": "number" },
+        "monthPrefix": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-[0-9]{2}$"
+        },
+        "monthInQty": { "type": "number" },
+        "monthOutQty": { "type": "number" },
+        "monthInAmt": { "type": "number" },
+        "monthOutAmt": { "type": "number" },
+        "pendingCount": { "type": "number" },
+        "pendingAmount": { "type": "number" },
+        "solarPanelSkus": { "type": "number" },
+        "solarPanelQty": { "type": "number" },
+        "solarPanelTodayIn": { "type": "number" },
+        "solarPanelTodayOut": { "type": "number" },
+        "solarPanelTotalIn": { "type": "number" },
+        "solarPanelTotalOut": { "type": "number" },
+        "batterySkus": { "type": "number" },
+        "batteryQty": { "type": "number" },
+        "batteryTodayIn": { "type": "number" },
+        "batteryTodayOut": { "type": "number" },
+        "batteryTotalIn": { "type": "number" },
+        "batteryTotalOut": { "type": "number" },
+        "inverterSkus": { "type": "number" },
+        "inverterQty": { "type": "number" },
+        "inverterTodayIn": { "type": "number" },
+        "inverterTodayOut": { "type": "number" },
+        "inverterTotalIn": { "type": "number" },
+        "inverterTotalOut": { "type": "number" },
+        "otherItemSkus": { "type": "number" },
+        "otherItemQty": { "type": "number" },
+        "otherItemTodayIn": { "type": "number" },
+        "otherItemTodayOut": { "type": "number" },
+        "otherItemTotalIn": { "type": "number" },
+        "otherItemTotalOut": { "type": "number" },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["branch", "totalProducts", "totalUnits", "todayDate", "monthPrefix", "updatedBy", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Verified administrator role registry."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles and staff approval status."
+    },
+    "/mobileClaims/{mobile}": {
+      "schema": { "$ref": "#/entities/MobileClaim" },
+      "description": "PII-free mobile number uniqueness claims."
+    },
+    "/reuseNumbers/{mobile}": {
+      "schema": { "$ref": "#/entities/ReuseNumberPermission" },
+      "description": "One-time mobile number reuse permissions granted by Admin."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Inventory SKUs and tracked unit serial numbers."
+    },
+    "/history/{historyId}": {
+      "schema": { "$ref": "#/entities/StockHistoryEntry" },
+      "description": "Stock inward and outward ledger records."
+    },
+    "/vendors/{vendorId}": {
+      "schema": { "$ref": "#/entities/Vendor" },
+      "description": "Vendor, supplier, and customer directory."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/CompanyProfile" },
+      "description": "Company profile and admin configuration documents."
+    },
+    "/phone_lookup/{phone}": {
+      "schema": { "$ref": "#/entities/PhoneLookup" },
+      "description": "Normalized 10-digit phone-to-email lookup for mobile login and password reset."
+    },
+    "/branchStats/{branchId}": {
+      "schema": { "$ref": "#/entities/BranchStats" },
+      "description": "Pre-aggregated branch summary statistics for instant dashboard KPIs."
+    }
+  }
+}
