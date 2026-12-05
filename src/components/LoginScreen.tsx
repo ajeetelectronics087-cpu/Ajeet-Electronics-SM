@@ -86,11 +86,11 @@ const CompanyLogoOrb: React.FC = () => {
   const [imgFailed, setImgFailed] = useState(false);
 
   return (
-    <div className="mb-4 flex flex-col items-center">
-      <div className="ae-neu-logo-ring flex h-20 w-20 items-center justify-center rounded-full p-2 sm:h-[88px] sm:w-[88px]">
-        <div className="flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-white p-2 shadow-inner">
+    <div className="mb-2.5 flex flex-col items-center sm:mb-3">
+      <div className="ae-neu-logo-ring flex h-16 w-16 items-center justify-center rounded-full p-1.5 sm:h-[76px] sm:w-[76px] sm:p-2">
+        <div className="flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-white p-1.5 shadow-inner sm:p-2">
           {imgFailed ? (
-            <Building2 className="h-8 w-8 text-[#0072ff]" aria-hidden="true" />
+            <Building2 className="h-7 w-7 text-[#0072ff]" aria-hidden="true" />
           ) : (
             <img
               src="/assets/logo.png"
@@ -102,8 +102,8 @@ const CompanyLogoOrb: React.FC = () => {
           )}
         </div>
       </div>
-      <div className="mt-3 text-center">
-        <span className="ae-display-font text-[14px] font-bold tracking-tight text-slate-800 sm:text-[15px]">
+      <div className="mt-2 text-center sm:mt-2.5">
+        <span className="ae-display-font text-[13.5px] font-bold tracking-tight text-slate-800 sm:text-[15px]">
           Ajeet Electronics SM
         </span>
       </div>
@@ -371,12 +371,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   );
 
   const renderBranchSelector = () => (
-    <div className="mb-4">
-      <div className="mb-2 flex items-center justify-between text-[12px] font-semibold text-slate-600">
+    <div className="mb-3 sm:mb-4">
+      <div className="mb-1.5 flex items-center justify-between text-[12px] font-semibold text-slate-600">
         <span>Company Branch *</span>
         <span className="font-bold text-[#0072ff]">{getBranchShortLabel(selectedBranch)}</span>
       </div>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
         {BRANCHES.map((b) => {
           const active = selectedBranch === b.id;
           return (
@@ -384,13 +384,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               key={b.id}
               type="button"
               onClick={() => onSelectBranch(b.id)}
-              className={`flex min-h-[48px] flex-col items-start justify-center rounded-2xl px-3.5 py-2 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0072ff] ${
+              className={`flex min-h-[44px] flex-col items-start justify-center rounded-2xl px-3 py-1.5 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0072ff] sm:min-h-[48px] sm:px-3.5 sm:py-2 ${
                 active
                   ? 'ae-neu-branch-btn-active text-slate-900'
                   : 'ae-neu-branch-btn text-slate-700 hover:text-slate-900'
               }`}
             >
-              <div className="flex w-full items-center justify-between gap-1.5 text-[13px] font-bold">
+              <div className="flex w-full items-center justify-between gap-1.5 text-[12.5px] font-bold sm:text-[13px]">
                 <span className="whitespace-nowrap">{b.shortLabel}</span>
                 {active && (
                   <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#0072ff] text-white shadow-xs">
@@ -398,7 +398,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   </span>
                 )}
               </div>
-              <span className="mt-0.5 text-[11px] font-medium text-slate-500">
+              <span className="mt-0.5 text-[10.5px] font-medium text-slate-500 sm:text-[11px]">
                 {b.id === 'gursahaiganj' ? 'Kannauj · UP' : 'Kanpur · UP'}
               </span>
             </button>
@@ -410,7 +410,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   const renderGoogleDividerAndButton = () => (
     <>
-      <div className="my-4 flex items-center gap-3 text-[11px] font-semibold uppercase tracking-widest text-slate-400">
+      <div className="my-3 flex items-center gap-3 text-[11px] font-semibold uppercase tracking-widest text-slate-400 sm:my-3.5">
         <span className="h-px flex-1 bg-slate-300/80" />
         <span>or</span>
         <span className="h-px flex-1 bg-slate-300/80" />
@@ -420,7 +420,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         type="button"
         disabled={busy}
         onClick={onGoogleSignIn}
-        className="ae-neu-btn-secondary flex min-h-[46px] w-full items-center justify-center gap-2.5 rounded-2xl px-4 py-2.5 text-[14px] font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0072ff] disabled:opacity-60"
+        className="ae-neu-btn-secondary flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-2xl px-4 py-2 text-[13.5px] font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0072ff] disabled:opacity-60 sm:min-h-[46px] sm:py-2.5 sm:text-[14px]"
       >
         {authLoading ? (
           <Loader2 className="h-4 w-4 animate-spin text-[#0072ff]" />
@@ -435,8 +435,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   );
 
   return (
-    <div className="ae-neu-shell relative flex min-h-screen w-full items-center justify-center overflow-x-hidden overflow-y-auto px-4 py-8 sm:px-6 sm:py-10">
-      {/* Floating Neumorphic Spheres (matching reference depth aesthetic) */}
+    <div className="ae-neu-shell relative flex min-h-[100dvh] w-full flex-col justify-center overflow-x-hidden overflow-y-auto px-0 py-0 sm:items-center sm:px-6 sm:py-5">
+      {/* Floating Neumorphic Spheres (desktop & tablet full-screen stage) */}
       <div
         aria-hidden="true"
         className="ae-neu-orb pointer-events-none fixed left-[6%] top-[10%] hidden h-28 w-28 opacity-90 sm:block lg:left-[14%] lg:top-[14%] lg:h-36 lg:w-36"
@@ -454,35 +454,36 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         className="ae-neu-orb-inset pointer-events-none fixed bottom-[14%] left-[10%] hidden h-16 w-16 opacity-80 lg:block"
       />
 
-      <main className={`ae-auth-card relative z-10 w-full transition-all duration-300 ${cardWidthClass}`}>
-        <div className="ae-neu-card px-6 py-7 sm:px-8 sm:py-8">
-          <CompanyLogoOrb />
+      <main className={`ae-auth-card relative z-10 mx-auto w-full ${cardWidthClass}`}>
+        <div className="ae-neu-card flex min-h-[100dvh] w-full flex-col justify-center px-5 py-4 sm:min-h-0 sm:px-8 sm:py-6">
+          <div className="mx-auto w-full max-w-[420px] sm:max-w-none">
+            <CompanyLogoOrb />
 
-          {loginSuccess ? (
-            <div key="auth-login-success" className="ae-view-switch py-6 text-center">
-              <div className="ae-neu-logo-ring mx-auto mb-3.5 flex h-12 w-12 items-center justify-center rounded-full text-emerald-700">
-                <CheckCircle2 className="h-6 w-6" />
-              </div>
-              <h1 className="ae-display-font m-0 mb-1 text-[23px] font-extrabold text-slate-900">
-                Welcome Back
-              </h1>
-              <p className="m-0 text-xs font-medium text-slate-600">
-                Signed in cleanly · Opening Ajeet Electronics SM Dashboard…
-              </p>
-            </div>
-          ) : !firebaseUser ? (
-            <div key={viewKey} className="ae-view-switch">
-              <div className="mb-5 text-center">
-                <h1 className="ae-display-font m-0 text-[25px] font-extrabold tracking-tight text-slate-900 sm:text-[27px]">
-                  {authTab === 'forgot'
-                    ? 'Reset Password'
-                    : authTab === 'signup'
-                      ? 'Create Account'
-                      : 'Welcome'}
+            {loginSuccess ? (
+              <div key="auth-login-success" className="ae-view-switch py-6 text-center">
+                <div className="ae-neu-logo-ring mx-auto mb-3.5 flex h-12 w-12 items-center justify-center rounded-full text-emerald-700">
+                  <CheckCircle2 className="h-6 w-6" />
+                </div>
+                <h1 className="ae-display-font m-0 mb-1 text-[23px] font-extrabold text-slate-900">
+                  Welcome Back
                 </h1>
-                <p className="mt-1 text-[13px] font-medium text-slate-500">
-                  {authTab === 'forgot'
-                    ? 'Recover your account via Email or Mobile'
+                <p className="m-0 text-xs font-medium text-slate-600">
+                  Signed in cleanly · Opening Ajeet Electronics SM Dashboard…
+                </p>
+              </div>
+            ) : !firebaseUser ? (
+              <div key={viewKey} className="ae-view-switch">
+                <div className="mb-3.5 text-center sm:mb-4">
+                  <h1 className="ae-display-font m-0 text-[22px] font-extrabold tracking-tight text-slate-900 sm:text-[26px]">
+                    {authTab === 'forgot'
+                      ? 'Reset Password'
+                      : authTab === 'signup'
+                        ? 'Create Account'
+                        : 'Welcome'}
+                  </h1>
+                  <p className="mt-0.5 text-[12.5px] font-medium text-slate-500 sm:text-[13px]">
+                    {authTab === 'forgot'
+                      ? 'Recover your account via Email or Mobile'
                     : authTab === 'signup'
                       ? 'Register your staff profile · Solar Inventory Portal'
                       : 'Login to continue your journey'}
@@ -833,14 +834,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
                   {renderGoogleDividerAndButton()}
 
-                  <div className="mt-5 flex items-center justify-center gap-3 text-[13px] font-medium text-slate-600">
+                  <div className="mt-4 flex items-center justify-center gap-3 text-[13px] font-medium text-slate-600">
                     <span>Already have an account?</span>
                     <button
                       type="button"
                       onClick={() => switchTab('login')}
                       aria-label="Switch to Login"
                       title="Back to Login"
-                      className="ae-neu-switch-circle flex h-10 w-10 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0072ff]"
+                      className="ae-neu-switch-circle flex h-9 w-9 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0072ff] sm:h-10 sm:w-10"
                     >
                       <ArrowLeft className="h-4 w-4" strokeWidth={2.5} />
                     </button>
@@ -848,11 +849,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 </>
               ) : (
                 <>
-                  <form onSubmit={handlePasswordLoginSubmit} className="space-y-4">
+                  <form onSubmit={handlePasswordLoginSubmit} className="space-y-3 sm:space-y-3.5">
                     <div>
                       <label
                         htmlFor="ae-login-identifier"
-                        className="mb-1.5 block text-[12.5px] font-semibold text-slate-700"
+                        className="mb-1 block text-[12px] font-semibold text-slate-700 sm:mb-1.5 sm:text-[12.5px]"
                       >
                         Email or Mobile Number
                       </label>
@@ -868,7 +869,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
                             placeholder="Email address or 10-digit mobile"
-                            className="ae-neu-input min-h-[50px] py-2.5 pl-10 pr-4 text-[14.5px]"
+                            className="ae-neu-input min-h-[44px] py-2 pl-10 pr-4 text-[14px] sm:min-h-[48px] sm:py-2.5 sm:text-[14.5px]"
                           />
                         </div>
                       </div>
@@ -877,7 +878,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     <div>
                       <label
                         htmlFor="ae-login-password"
-                        className="mb-1.5 block text-[12.5px] font-semibold text-slate-700"
+                        className="mb-1 block text-[12px] font-semibold text-slate-700 sm:mb-1.5 sm:text-[12.5px]"
                       >
                         Password
                       </label>
@@ -892,7 +893,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
                             placeholder="Enter password"
-                            className="ae-neu-input min-h-[50px] py-2.5 pl-10 pr-16 text-[14.5px]"
+                            className="ae-neu-input min-h-[44px] py-2 pl-10 pr-14 text-[14px] sm:min-h-[48px] sm:py-2.5 sm:text-[14.5px]"
                           />
                           <button
                             type="button"
@@ -900,7 +901,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                             onMouseDown={(e) => e.preventDefault()}
                             onClick={() => setShowPassword((v) => !v)}
                             aria-label={showPassword ? 'Hide password' : 'Show password'}
-                            className="absolute right-2.5 z-20 inline-flex min-h-[34px] items-center gap-1 rounded-xl px-2 py-1 text-xs font-semibold text-slate-600 transition hover:bg-white/60 hover:text-slate-900"
+                            className="absolute right-2 z-20 inline-flex min-h-[34px] items-center gap-1 rounded-xl px-2 py-1 text-xs font-semibold text-slate-600 transition hover:bg-white/60 hover:text-slate-900"
                           >
                             {showPassword ? (
                               <EyeOff className="h-4 w-4" />
@@ -912,7 +913,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 text-[12.5px]">
+                    <div className="flex items-center justify-between gap-2 text-[12px] sm:text-[12.5px]">
                       <label className="flex cursor-pointer select-none items-center gap-2 font-medium text-slate-600 hover:text-slate-900">
                         <input
                           type="checkbox"
@@ -944,7 +945,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     <button
                       type="submit"
                       disabled={busy}
-                      className="ae-neu-btn-primary flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl px-5 py-3 text-[15px] font-bold tracking-wide transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0072ff] disabled:opacity-60"
+                      className="ae-neu-btn-primary flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl px-5 py-2.5 text-[15px] font-bold tracking-wide transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0072ff] disabled:opacity-60 sm:min-h-[48px] sm:py-3"
                     >
                       {busy && <Loader2 className="h-4 w-4 animate-spin" />}
                       <span className="whitespace-nowrap">
@@ -955,16 +956,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
                   {renderGoogleDividerAndButton()}
 
-                  <div className="mt-5 flex items-center justify-center gap-3 text-[13px] font-medium text-slate-600">
+                  <div className="mt-3.5 flex items-center justify-center gap-3 text-[12.5px] font-medium text-slate-600 sm:mt-4 sm:text-[13px]">
                     <span>Don&apos;t have an account?</span>
                     <button
                       type="button"
                       onClick={() => switchTab('signup')}
                       aria-label="Create new account"
                       title="Create Account"
-                      className="ae-neu-switch-circle flex h-10 w-10 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0072ff]"
+                      className="ae-neu-switch-circle flex h-9 w-9 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0072ff] sm:h-10 sm:w-10"
                     >
-                      <Plus className="h-5 w-5" strokeWidth={2.5} />
+                      <Plus className="h-4 w-4 sm:h-5 sm:w-5" strokeWidth={2.5} />
                     </button>
                   </div>
                 </>
@@ -1166,6 +1167,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </button>
             </div>
           )}
+          </div>
         </div>
       </main>
     </div>

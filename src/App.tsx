@@ -3205,7 +3205,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       {!authReady ? (
-        <div className="ae-shell-enter grid min-h-screen place-items-center bg-[#101c2b] text-white">
+        <div className="ae-shell-enter grid min-h-[100dvh] place-items-center bg-[#101c2b] text-white">
           <div className="space-y-2.5 text-center">
             <img
               src="/assets/logo.png"
