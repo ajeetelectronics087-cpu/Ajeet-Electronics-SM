@@ -569,15 +569,15 @@ export const DashboardPage: React.FC<{
       )}
 
       {/* Top ERP Control Toolbar: Search + Date Filter + Primary Actions */}
-      <div className="rounded-xl border border-slate-200/90 bg-white p-3.5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <div className="rounded-xl border border-slate-200/90 bg-white p-3 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-3.5">
+        <div className="flex flex-col gap-2.5 sm:gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="relative flex-1 max-w-2xl">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search Products, Brand, Model, Serial Numbers, Bills, Customers..."
-              className="w-full rounded-lg border border-slate-200 bg-[#f8fafc] pl-10 pr-9 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#2563eb] focus:bg-white focus:outline-none"
+              placeholder="Search products, models, serials, bills..."
+              className="w-full rounded-lg border border-slate-200 bg-[#f8fafc] py-2.5 pl-10 pr-9 text-[15px] text-slate-900 placeholder:text-slate-400 focus:border-[#2563eb] focus:bg-white focus:outline-none sm:text-sm"
             />
             {search && (
               <button
@@ -591,37 +591,50 @@ export const DashboardPage: React.FC<{
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-[#f8fafc] px-3 py-1.5">
-              <Calendar className="h-3.5 w-3.5 shrink-0 text-[#1e3a8a]" />
-              <span className="hidden xl:inline text-xs font-medium text-slate-500 whitespace-nowrap">
-                {dateRangeLabel}
-              </span>
-              <select
-                aria-label="Dashboard date range"
-                value={dateScope}
-                onChange={(e) => setDateScope(e.target.value as DateScopePreset)}
-                className="bg-transparent text-xs font-bold text-[#0f2444] focus:outline-none cursor-pointer"
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+            {/* Row 1 on mobile: Date selector + Refresh side-by-side */}
+            <div className="grid grid-cols-[1fr_auto] gap-2 sm:flex sm:items-center">
+              <div className="inline-flex h-10 min-w-0 items-center gap-2 rounded-lg border border-slate-200 bg-[#f8fafc] px-3">
+                <Calendar className="h-3.5 w-3.5 shrink-0 text-[#1e3a8a]" />
+                <span className="hidden xl:inline whitespace-nowrap text-xs font-medium text-slate-500">
+                  {dateRangeLabel}
+                </span>
+                <select
+                  aria-label="Dashboard date range"
+                  value={dateScope}
+                  onChange={(e) => setDateScope(e.target.value as DateScopePreset)}
+                  className="w-full cursor-pointer bg-transparent text-xs font-bold text-[#0f2444] focus:outline-none sm:w-auto"
+                >
+                  <option value="today">Today</option>
+                  <option value="month">This Month</option>
+                  <option value="30d">Last 30 Days</option>
+                  <option value="all">All Time</option>
+                  <option value="custom">Custom Date</option>
+                </select>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleRefresh}
+                disabled={refreshing}
+                className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-slate-300 hover:bg-slate-50 disabled:opacity-70 sm:px-3.5 sm:text-sm"
               >
-                <option value="today">Today</option>
-                <option value="month">This Month</option>
-                <option value="30d">Last 30 Days</option>
-                <option value="all">All Time</option>
-                <option value="custom">Custom Date</option>
-              </select>
+                <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                <span>{refreshing ? 'Syncing…' : 'Refresh'}</span>
+              </button>
             </div>
 
             {dateScope === 'custom' && (
-              <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 py-1.5">
+              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 py-1.5 sm:flex sm:flex-wrap">
                 <input
                   type="date"
                   aria-label="From date"
                   value={customFrom}
                   max={customTo || today}
                   onChange={(e) => setCustomFrom(e.target.value)}
-                  className="rounded border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-[#0f2444] focus:border-[#347ee8] focus:outline-none"
+                  className="w-full min-w-0 rounded border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-[#0f2444] focus:border-[#347ee8] focus:outline-none sm:w-auto"
                 />
-                <span className="text-[11px] font-bold text-slate-500">to</span>
+                <span className="text-center text-[11px] font-bold text-slate-500">to</span>
                 <input
                   type="date"
                   aria-label="To date"
@@ -629,38 +642,33 @@ export const DashboardPage: React.FC<{
                   min={customFrom || undefined}
                   max={today}
                   onChange={(e) => setCustomTo(e.target.value)}
-                  className="rounded border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-[#0f2444] focus:border-[#347ee8] focus:outline-none"
+                  className="w-full min-w-0 rounded border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-[#0f2444] focus:border-[#347ee8] focus:outline-none sm:w-auto"
                 />
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={handleRefresh}
-              disabled={refreshing}
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:border-slate-300 disabled:opacity-70"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-              <span>{refreshing ? 'Refreshing…' : 'Refresh'}</span>
-            </button>
+            {/* Row 2 on mobile: Equal 2-column primary action buttons */}
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+              <button
+                type="button"
+                onClick={() => onNavigate('outward')}
+                className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#16a34a] px-3 text-xs font-bold text-white shadow-2xs hover:bg-[#15803d] sm:px-4 sm:text-sm"
+              >
+                <ArrowUpRight className="h-4 w-4 shrink-0" />
+                <span className="sm:hidden">New Sale</span>
+                <span className="hidden sm:inline">+ New Sale (Outward)</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => onNavigate('outward')}
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#16a34a] px-4 text-xs sm:text-sm font-bold text-white shadow-2xs hover:bg-[#15803d]"
-            >
-              <ArrowUpRight className="h-4 w-4" />
-              <span>+ New Sale (Outward)</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onNavigate('inward')}
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#0f2444] px-4 text-xs sm:text-sm font-bold text-white shadow-2xs hover:bg-[#1a3866]"
-            >
-              <Plus className="h-4 w-4" />
-              <span>+ Add Stock</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('inward')}
+                className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#0f2444] px-3 text-xs font-bold text-white shadow-2xs hover:bg-[#1a3866] sm:px-4 sm:text-sm"
+              >
+                <Plus className="h-4 w-4 shrink-0" />
+                <span className="sm:hidden">Add Stock</span>
+                <span className="hidden sm:inline">+ Add Stock</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -871,7 +879,7 @@ export const DashboardPage: React.FC<{
       )}
 
       {/* Executive ERP Overview Header Banner */}
-      <div className="relative overflow-hidden rounded-xl border border-[#1e3a8a]/25 bg-gradient-to-r from-[#0b1f3b] via-[#102a50] to-[#163a6c] px-5 py-4 text-white shadow-[0_6px_20px_rgba(15,36,68,0.14)]">
+      <div className="relative overflow-hidden rounded-xl border border-[#1e3a8a]/25 bg-gradient-to-r from-[#0b1f3b] via-[#102a50] to-[#163a6c] px-4 py-3.5 text-white shadow-[0_6px_20px_rgba(15,36,68,0.14)] sm:px-5 sm:py-4">
         <svg
           viewBox="0 0 420 120"
           className="pointer-events-none absolute right-0 top-0 h-full w-[340px] opacity-20"
@@ -888,7 +896,7 @@ export const DashboardPage: React.FC<{
 
         <div className="relative z-10 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-blue-200/90">
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-blue-200/90 sm:gap-2 sm:text-xs">
               <span>{getBranchShortLabel(branchFilter)} Branch</span>
               <span aria-hidden="true">·</span>
               <span>Inventory &amp; Dispatch Operations</span>
@@ -899,23 +907,23 @@ export const DashboardPage: React.FC<{
                 </>
               )}
             </div>
-            <h2 className="ae-display-font m-0 mt-1 text-xl sm:text-2xl font-bold tracking-tight text-white">
+            <h2 className="ae-display-font m-0 mt-1 text-lg font-bold tracking-tight text-white sm:text-2xl">
               Welcome back, {companyName}
             </h2>
           </div>
 
-          <div className="flex flex-wrap items-center gap-4 text-xs sm:text-sm">
-            <div className="rounded-lg border border-white/15 bg-white/10 px-3.5 py-2 backdrop-blur-xs">
-              <div className="text-[11px] font-medium text-blue-200">Active Period</div>
-              <div className="mt-0.5 font-bold text-white tabular-nums">{dateRangeLabel}</div>
+          <div className="grid grid-cols-2 gap-2.5 text-xs sm:flex sm:flex-wrap sm:items-center sm:gap-3 sm:text-sm">
+            <div className="rounded-lg border border-white/15 bg-white/10 px-3 py-2 backdrop-blur-xs sm:px-3.5">
+              <div className="text-[10.5px] font-medium text-blue-200 sm:text-[11px]">Active Period</div>
+              <div className="mt-0.5 truncate font-bold text-white tabular-nums">{dateRangeLabel}</div>
             </div>
             <button
               type="button"
               onClick={() => onOpenMetricPage('low')}
-              className="rounded-lg border border-white/15 bg-white/10 px-3.5 py-2 text-left transition hover:bg-white/15"
+              className="rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-left transition hover:bg-white/15 sm:px-3.5"
             >
-              <div className="text-[11px] font-medium text-blue-200">Stock Alerts</div>
-              <div className="mt-0.5 font-bold text-white tabular-nums">
+              <div className="text-[10.5px] font-medium text-blue-200 sm:text-[11px]">Stock Alerts</div>
+              <div className="mt-0.5 truncate font-bold text-white tabular-nums">
                 {s.outOfStockCount} Out · {lowOnlyCount} Low
               </div>
             </button>
@@ -923,13 +931,13 @@ export const DashboardPage: React.FC<{
         </div>
       </div>
 
-      {/* Primary KPI Grid (6 Consistent Uniform ERP Cards — No Profit, No Stock Value) */}
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 items-stretch">
+      {/* Primary KPI Grid (2-col on mobile, 6-col on wide desktop) */}
+      <div className="grid grid-cols-2 items-stretch gap-2.5 sm:gap-3.5 lg:grid-cols-3 xl:grid-cols-6">
         {/* 1. Total Products */}
         <button
           type="button"
           onClick={() => onOpenMetricPage('total')}
-          className="group flex h-full flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-4 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#3b82f6] hover:shadow-[0_6px_16px_rgba(37,99,235,0.09)]"
+          className="group flex h-full flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-3 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#3b82f6] hover:shadow-[0_6px_16px_rgba(37,99,235,0.09)] sm:p-4"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#eff6ff] text-[#1d4ed8]">
@@ -954,7 +962,7 @@ export const DashboardPage: React.FC<{
         <button
           type="button"
           onClick={() => onOpenMetricPage('available')}
-          className="group flex h-full flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-4 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#3b82f6] hover:shadow-[0_6px_16px_rgba(37,99,235,0.09)]"
+          className="group flex h-full flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-3 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#3b82f6] hover:shadow-[0_6px_16px_rgba(37,99,235,0.09)] sm:p-4"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#eff6ff] text-[#0f2444]">
@@ -979,7 +987,7 @@ export const DashboardPage: React.FC<{
         <button
           type="button"
           onClick={() => onOpenMetricPage('todaySales')}
-          className="group flex h-full flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-4 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#3b82f6] hover:shadow-[0_6px_16px_rgba(37,99,235,0.09)]"
+          className="group flex h-full flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-3 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#3b82f6] hover:shadow-[0_6px_16px_rgba(37,99,235,0.09)] sm:p-4"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#ecfdf5] text-[#15803d]">
@@ -1002,7 +1010,7 @@ export const DashboardPage: React.FC<{
         <button
           type="button"
           onClick={() => onOpenMetricPage('todayPurchase')}
-          className="group flex h-full flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-4 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#3b82f6] hover:shadow-[0_6px_16px_rgba(37,99,235,0.09)]"
+          className="group flex h-full flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-3 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#3b82f6] hover:shadow-[0_6px_16px_rgba(37,99,235,0.09)] sm:p-4"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#eff6ff] text-[#2563eb]">
@@ -1025,7 +1033,7 @@ export const DashboardPage: React.FC<{
         <button
           type="button"
           onClick={() => onOpenMetricPage('monthlySales')}
-          className="group flex h-full flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-4 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#3b82f6] hover:shadow-[0_6px_16px_rgba(37,99,235,0.09)]"
+          className="group flex h-full flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-3 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#3b82f6] hover:shadow-[0_6px_16px_rgba(37,99,235,0.09)] sm:p-4"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#0f2444] text-white">
@@ -1052,7 +1060,7 @@ export const DashboardPage: React.FC<{
         <button
           type="button"
           onClick={() => onOpenMetricPage('monthlyPurchase')}
-          className="group flex h-full flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-4 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#3b82f6] hover:shadow-[0_6px_16px_rgba(37,99,235,0.09)]"
+          className="group flex h-full flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-3 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#3b82f6] hover:shadow-[0_6px_16px_rgba(37,99,235,0.09)] sm:p-4"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#dbeafe] text-[#1e3a8a]">
@@ -1077,7 +1085,7 @@ export const DashboardPage: React.FC<{
       </div>
 
       {/* Category Stock Cards (Solar Panel, Battery, Inverter, Other Items) + Pending Payments */}
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-5 items-stretch">
+      <div className="grid grid-cols-2 items-stretch gap-2.5 sm:gap-3.5 lg:grid-cols-5">
         {categoryCards.map(({ cat, barColor, label, qty, skus, tIn, tOut }) => {
           const sharePct = s.totalUnits > 0 ? Math.round((qty / s.totalUnits) * 100) : 0;
           return (
@@ -1085,24 +1093,26 @@ export const DashboardPage: React.FC<{
               key={cat}
               type="button"
               onClick={() => onOpenCategory(cat)}
-              className="group flex h-full flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-4 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#3b82f6] hover:shadow-[0_6px_16px_rgba(37,99,235,0.09)]"
+              className="group flex h-full flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-3 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#3b82f6] hover:shadow-[0_6px_16px_rgba(37,99,235,0.09)] sm:p-4"
             >
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-3">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
                   <CategoryIllustration cat={cat} />
                   <div className="min-w-0">
-                    <div className="truncate text-xs font-semibold text-slate-500">{label}</div>
-                    <div className="mt-0.5 text-2xl font-bold tracking-tight tabular-nums text-[#0f2444]">
+                    <div className="truncate text-[11px] font-semibold text-slate-500 sm:text-xs">
+                      {label}
+                    </div>
+                    <div className="mt-0.5 text-xl font-bold tracking-tight tabular-nums text-[#0f2444] sm:text-2xl">
                       {qty.toLocaleString('en-IN')}
                     </div>
                   </div>
                 </div>
-                <span className="text-[11px] font-semibold tabular-nums text-slate-400">
+                <span className="hidden text-[11px] font-semibold tabular-nums text-slate-400 sm:inline">
                   {skus} SKUs
                 </span>
               </div>
 
-              <div className="mt-3 space-y-1.5">
+              <div className="mt-2.5 space-y-1.5 sm:mt-3">
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
                   <div
                     className="h-full rounded-full transition-all duration-300"
@@ -1112,33 +1122,35 @@ export const DashboardPage: React.FC<{
                     }}
                   />
                 </div>
-                <div className="flex items-center justify-between text-[11px] font-semibold tabular-nums">
-                  <span className="text-slate-600">
-                    <span className="text-[#15803d]">+{tIn} IN</span>
-                    <span className="mx-1 text-slate-300">·</span>
-                    <span className="text-[#b91c1c]">-{tOut} OUT</span>
+                <div className="flex items-center justify-between text-[10.5px] font-semibold tabular-nums sm:text-[11px]">
+                  <span className="truncate text-slate-600">
+                    <span className="text-[#15803d]">+{tIn}</span>
+                    <span className="mx-1 text-slate-300">/</span>
+                    <span className="text-[#b91c1c]">-{tOut}</span>
                   </span>
-                  <span className="text-[#1d4ed8] group-hover:underline">{sharePct}% →</span>
+                  <span className="shrink-0 text-[#1d4ed8] group-hover:underline">
+                    {sharePct}% →
+                  </span>
                 </div>
               </div>
             </button>
           );
         })}
 
-        {/* 5th Card: Pending Payments */}
+        {/* 5th Card: Pending Payments (full-width span on 2-col mobile to stay balanced) */}
         <button
           type="button"
           onClick={() => onOpenMetricPage('pendingPayments')}
-          className="group flex h-full flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-4 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#f59e0b] hover:shadow-[0_6px_16px_rgba(217,119,6,0.1)]"
+          className="col-span-2 group flex h-full flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-3.5 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#f59e0b] hover:shadow-[0_6px_16px_rgba(217,119,6,0.1)] sm:col-span-1 sm:p-4"
         >
           <div className="flex items-start justify-between gap-2">
             <div className="flex min-w-0 items-center gap-3">
-              <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#fffbeb] text-[#d97706] border border-[#fde68a]">
+              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[#fde68a] bg-[#fffbeb] text-[#d97706] sm:h-11 sm:w-11">
                 <Wallet className="h-5 w-5" />
               </div>
               <div className="min-w-0">
                 <div className="truncate text-xs font-semibold text-slate-500">Pending Payments</div>
-                <div className="mt-0.5 text-xl sm:text-2xl font-bold tracking-tight tabular-nums text-[#0f2444] truncate">
+                <div className="mt-0.5 truncate text-xl font-bold tracking-tight tabular-nums text-[#0f2444] sm:text-2xl">
                   {formatINR(s.pendingAmount)}
                 </div>
               </div>
@@ -1156,7 +1168,7 @@ export const DashboardPage: React.FC<{
       {/* Analytics Row: Monthly Sales vs Purchase Chart + Low/Out of Stock Alert Center */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12 items-stretch">
         {/* Monthly Sales vs Purchase Chart */}
-        <div className="xl:col-span-7 flex flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+        <div className="xl:col-span-7 flex flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-3.5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-5">
           <div>
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3.5">
               <div>
@@ -1362,7 +1374,7 @@ export const DashboardPage: React.FC<{
         </div>
 
         {/* Low Stock & Out of Stock Alert Center */}
-        <div className="xl:col-span-5 flex flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+        <div className="xl:col-span-5 flex flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-3.5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-5">
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3.5">
               <div>
@@ -1387,26 +1399,26 @@ export const DashboardPage: React.FC<{
               <button
                 type="button"
                 onClick={() => setAlertTab('out')}
-                className={`flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-bold transition ${
+                className={`flex items-center justify-center gap-1 whitespace-nowrap rounded-md px-2 py-1.5 text-[11px] font-bold transition sm:gap-1.5 sm:px-2.5 sm:text-xs ${
                   alertTab === 'out'
                     ? 'bg-white text-[#b91c1c] shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <PackageX className="h-3.5 w-3.5 shrink-0" />
-                <span>Out of Stock ({s.outOfStockCount})</span>
+                <span>Out ({s.outOfStockCount})</span>
               </button>
               <button
                 type="button"
                 onClick={() => setAlertTab('low')}
-                className={`flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-bold transition ${
+                className={`flex items-center justify-center gap-1 whitespace-nowrap rounded-md px-2 py-1.5 text-[11px] font-bold transition sm:gap-1.5 sm:px-2.5 sm:text-xs ${
                   alertTab === 'low'
                     ? 'bg-white text-[#b45309] shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                <span>Low Stock 1–5 ({lowOnlyCount})</span>
+                <span>Low 1–5 ({lowOnlyCount})</span>
               </button>
             </div>
 
@@ -1435,7 +1447,7 @@ export const DashboardPage: React.FC<{
                   return (
                     <div
                       key={p.id}
-                      className="flex items-center justify-between gap-2.5 px-3 py-2.5 hover:bg-[#eff6ff]/40"
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 hover:bg-[#eff6ff]/40 sm:flex-nowrap sm:gap-2.5"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-xs font-bold text-[#0f2444]">

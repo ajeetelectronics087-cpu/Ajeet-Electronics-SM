@@ -3507,66 +3507,81 @@ export default function App() {
           </aside>
 
           {/* Main Content */}
-          <main className="mx-auto max-w-[1600px] p-4 sm:p-6">
-            <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[#e9eef4] pb-4">
-              <div className="flex min-w-0 items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setSidebarOpen((v) => !v)}
-                  className="inline-flex items-center justify-center rounded-lg bg-[#111c2b] px-3 py-2 text-base font-bold text-white shadow-sm hover:bg-[#1e3148]"
-                  aria-label="Open menu"
-                >
-                  ☰
-                </button>
-                {activePage !== 'dashboard' && (
+          <main className="mx-auto w-full max-w-[1600px] overflow-x-hidden px-3 py-3.5 sm:p-6">
+            <header className="mb-4 border-b border-[#e9eef4] pb-3 sm:mb-5 sm:pb-4">
+              <div className="flex items-center justify-between gap-2.5">
+                <div className="flex min-w-0 items-center gap-2 sm:gap-3">
                   <button
                     type="button"
-                    onClick={goBackPage}
-                    title="Go back"
-                    aria-label="Go back"
-                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#e9eef7] text-2xl font-black text-[#172433] shadow-sm hover:bg-[#dce4f2]"
+                    onClick={() => setSidebarOpen((v) => !v)}
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#111c2b] text-base font-bold text-white shadow-sm hover:bg-[#1e3148]"
+                    aria-label="Open menu"
                   >
-                    ←
+                    ☰
                   </button>
-                )}
-                <h1 className="m-0 truncate text-xl font-extrabold tracking-tight text-[#202938] sm:text-[27px]">
-                  {pageTitleMap[activePage]}
-                </h1>
+                  {activePage !== 'dashboard' && (
+                    <button
+                      type="button"
+                      onClick={goBackPage}
+                      title="Go back"
+                      aria-label="Go back"
+                      className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#e9eef7] text-xl font-black text-[#172433] shadow-sm hover:bg-[#dce4f2] sm:text-2xl"
+                    >
+                      ←
+                    </button>
+                  )}
+                  <h1 className="m-0 truncate text-[19px] font-extrabold tracking-tight text-[#202938] sm:text-[27px]">
+                    {pageTitleMap[activePage]}
+                  </h1>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-2 text-[#5e6b7b] sm:gap-2.5">
+                  <span className="hidden items-center gap-1.5 whitespace-nowrap rounded-[11px] border border-[#cfe0f7] bg-[#eef5ff] px-3 py-1.5 text-xs font-extrabold text-[#1e3a8a] md:inline-flex">
+                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                    {getBranchShortLabel(selectedBranch)}
+                  </span>
+
+                  <span className="hidden text-sm font-medium lg:inline">
+                    👤 {userProfile?.name || userProfile?.email} ({userProfile?.role})
+                  </span>
+                  <div className="hidden md:flex">
+                    <PWAInstallButton variant="header" onNotify={notify} />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-[10px] border border-rose-200 bg-rose-50 px-2.5 text-xs font-bold text-rose-700 hover:bg-rose-100 sm:h-auto sm:gap-1.5 sm:px-3 sm:py-2"
+                  >
+                    <span>↗</span>
+                    <span>Logout</span>
+                  </button>
+                  <img
+                    src={company.logoDataUrl || '/assets/logo.png'}
+                    alt="Ajeet Electronics logo"
+                    title="Play solar intro"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setSplashVisible(true)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSplashVisible(true);
+                      }
+                    }}
+                    className="h-9 w-9 shrink-0 cursor-pointer rounded-[9px] bg-white p-0.5 object-contain shadow-sm ring-1 ring-slate-200/80 transition active:scale-95 sm:h-[42px] sm:w-[42px]"
+                  />
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5 text-[#5e6b7b]">
-                <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[11px] border border-[#cfe0f7] bg-[#eef5ff] px-3 py-1.5 text-xs font-extrabold text-[#1e3a8a]">
+              {/* Mobile Secondary Action Strip (Branch + Install App) */}
+              <div className="mt-2.5 flex items-center justify-between gap-2 md:hidden">
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-[#cfe0f7] bg-[#eef5ff] px-2.5 py-1.5 text-[11.5px] font-extrabold text-[#1e3a8a]">
                   <span className="h-2 w-2 rounded-full bg-emerald-500" />
                   {getBranchShortLabel(selectedBranch)}
                 </span>
-
-                <span className="hidden text-sm font-medium lg:inline">
-                  👤 {userProfile?.name || userProfile?.email} ({userProfile?.role})
-                </span>
-                <PWAInstallButton variant="header" onNotify={notify} />
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
-                >
-                  <span>↗</span>
-                  <span>Logout</span>
-                </button>
-                <img
-                  src={company.logoDataUrl || '/assets/logo.png'}
-                  alt="Ajeet Electronics logo"
-                  title="Play solar intro"
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => setSplashVisible(true)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setSplashVisible(true);
-                    }
-                  }}
-                  className="h-[42px] w-[42px] shrink-0 cursor-pointer rounded-[9px] bg-white p-0.5 object-contain shadow-sm transition active:scale-95"
-                />
+                <div className="flex items-center gap-2">
+                  <PWAInstallButton variant="header" onNotify={notify} />
+                </div>
               </div>
             </header>
 

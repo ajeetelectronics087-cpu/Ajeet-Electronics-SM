@@ -56,10 +56,10 @@ const DesktopLogoBadge: React.FC = () => {
   const [imgFailed, setImgFailed] = useState(false);
 
   return (
-    <div className="inline-flex items-center gap-2.5 rounded-lg bg-[#f3f5f8] px-3 py-1.5">
-      <div className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-md bg-white p-0.5 shadow-2xs">
+    <div className="flex flex-col items-center text-center">
+      <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-2 shadow-[0_8px_24px_rgba(15,36,68,0.12)] ring-4 ring-[#eff4fb]">
         {imgFailed ? (
-          <Building2 className="h-4 w-4 text-[#0f2b4d]" aria-hidden="true" />
+          <Building2 className="h-8 w-8 text-[#0f2b4d]" aria-hidden="true" />
         ) : (
           <img
             src="/assets/logo.png"
@@ -70,9 +70,10 @@ const DesktopLogoBadge: React.FC = () => {
           />
         )}
       </div>
-      <span className="ae-display-font text-[14px] font-bold tracking-tight text-[#0f2444]">
+      <div className="ae-display-font mt-3 text-[19px] font-extrabold leading-tight tracking-[0.06em] text-[#0f2444] uppercase">
         Ajeet Electronics SM
-      </span>
+      </div>
+      <div className="mt-1.5 h-[2.5px] w-12 rounded-full bg-gradient-to-r from-[#10335c] via-[#1d5bd6] to-[#38bdf8]" />
     </div>
   );
 };
@@ -81,30 +82,24 @@ const MobileHeaderLogo: React.FC = () => {
   const [imgFailed, setImgFailed] = useState(false);
 
   return (
-    <div className="flex flex-col items-center justify-center gap-2.5">
-      <div className="flex items-center gap-3">
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white p-1.5 shadow-md">
-          {imgFailed ? (
-            <Building2 className="h-6 w-6 text-[#10335c]" aria-hidden="true" />
-          ) : (
-            <img
-              src="/assets/logo.png"
-              alt="Ajeet Electronics SM"
-              referrerPolicy="no-referrer"
-              onError={() => setImgFailed(true)}
-              className="h-full w-full select-none object-contain"
-            />
-          )}
-        </div>
-        <div className="text-left">
-          <div className="ae-display-font text-[22px] font-extrabold leading-none tracking-tight text-white">
-            Ajeet Electronics
-          </div>
-          <div className="mt-1 text-[11.5px] font-medium tracking-wider text-sky-200/90 uppercase">
-            SM · Solar ERP
-          </div>
-        </div>
+    <div className="flex flex-col items-center justify-center text-center">
+      <div className="flex h-[74px] w-[74px] shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white p-2 shadow-[0_12px_30px_rgba(0,0,0,0.28)] ring-2 ring-white/35">
+        {imgFailed ? (
+          <Building2 className="h-9 w-9 text-[#10335c]" aria-hidden="true" />
+        ) : (
+          <img
+            src="/assets/logo.png"
+            alt="Ajeet Electronics SM"
+            referrerPolicy="no-referrer"
+            onError={() => setImgFailed(true)}
+            className="h-full w-full select-none object-contain"
+          />
+        )}
       </div>
+      <div className="ae-display-font mt-3.5 text-[21px] font-extrabold leading-tight tracking-[0.07em] text-white uppercase sm:text-[24px]">
+        Ajeet Electronics SM
+      </div>
+      <div className="mt-2 h-[2.5px] w-14 rounded-full bg-gradient-to-r from-sky-400/60 via-white/90 to-sky-400/60" />
     </div>
   );
 };
@@ -520,17 +515,31 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </div>
         </section>
 
-        {/* MOBILE TOP NAVY HEADER BAND (matches mobile reference image) */}
-        <header className="flex h-[138px] shrink-0 items-center justify-center bg-[#10335c] px-6 text-white sm:h-[152px] lg:hidden">
-          <MobileHeaderLogo />
+        {/* MOBILE TOP NAVY HEADER BAND (highlighted logo + large bold brand name) */}
+        <header className="relative flex shrink-0 items-center justify-center overflow-hidden bg-gradient-to-b from-[#0b2647] to-[#123966] px-6 py-7 text-white sm:py-8 lg:hidden">
+          <svg
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.07]"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <defs>
+              <pattern id="ae-m-grid" width="32" height="32" patternUnits="userSpaceOnUse">
+                <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#bae6fd" strokeWidth="1" />
+              </pattern>
+            </defs>
+            <rect width="100%" height="100%" fill="url(#ae-m-grid)" />
+          </svg>
+          <div className="relative z-10">
+            <MobileHeaderLogo />
+          </div>
         </header>
 
         {/* RIGHT PANEL (Desktop) / WHITE BODY (Mobile) */}
-        <main className="flex flex-1 flex-col justify-between bg-white px-6 pb-8 pt-8 sm:px-10 sm:py-10 lg:justify-center lg:px-12 lg:py-9 xl:px-14">
+        <main className="flex flex-1 flex-col justify-between bg-white px-6 pb-8 pt-7 sm:px-10 sm:py-9 lg:justify-center lg:px-12 lg:py-8 xl:px-14">
           <div className="mx-auto flex w-full max-w-[400px] flex-1 flex-col justify-between lg:flex-none lg:justify-start">
             <div>
-              {/* Desktop Top Company Logo Pill */}
-              <div className="mb-7 hidden lg:block">
+              {/* Desktop Top Highlighted Company Logo & Name */}
+              <div className="mb-6 hidden lg:block">
                 <DesktopLogoBadge />
               </div>
 
@@ -550,8 +559,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <div key={viewKey} className="ae-view-switch">
                   {/* Heading — tailored to match both mobile & desktop reference */}
                   {authTab === 'forgot' ? (
-                    <div className="mb-5 text-center lg:text-left">
-                      <h1 className="ae-display-font m-0 text-[22px] font-bold tracking-tight text-slate-900 lg:text-[26px]">
+                    <div className="mb-5 text-center">
+                      <h1 className="ae-display-font m-0 text-[22px] font-bold tracking-tight text-slate-900 lg:text-[25px]">
                         Reset Your Password
                       </h1>
                       <p className="mt-1.5 text-[13.5px] text-slate-500">
@@ -560,10 +569,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     </div>
                   ) : (
                     <>
-                      <h1 className="m-0 mb-6 text-center text-[18px] font-semibold leading-snug text-slate-800 lg:hidden">
+                      <h1 className="m-0 mb-5 text-center text-[17px] font-semibold leading-snug text-slate-700 lg:hidden">
                         Log in to your account with your email and password.
                       </h1>
-                      <h1 className="ae-display-font m-0 mb-5 hidden text-[26px] font-bold tracking-tight text-slate-900 lg:block">
+                      <h1 className="ae-display-font m-0 mb-5 hidden text-center text-[23px] font-bold tracking-tight text-slate-900 lg:block">
                         Login to Your Account
                       </h1>
                     </>
