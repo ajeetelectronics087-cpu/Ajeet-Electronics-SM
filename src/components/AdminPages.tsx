@@ -8,7 +8,7 @@ import {
   formatFirestoreDate,
 } from '../types/inventory';
 
-const AccountPasswordCard: React.FC<{
+export const AccountPasswordCard: React.FC<{
   userEmail: string;
   hasPasswordProvider: boolean;
   onSetOrUpdatePassword: (currentPassword: string, newPassword: string) => Promise<void>;

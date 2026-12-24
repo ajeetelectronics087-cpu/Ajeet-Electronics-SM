@@ -117,6 +117,14 @@ import type {
 import type { BackupSnapshot, HistoryQuickFilter } from './components/OperationsPages';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallBanner';
 import { saveDailyAutoBackup } from './utils/autoBackup';
+import { AppSettings, DEFAULT_APP_SETTINGS, mergeAppSettings } from './types/settings';
+import {
+  getOrCreateLocalSessionId,
+  logActivity,
+  recordLoginHistory,
+  removeActiveSession,
+  upsertActiveSession,
+} from './services/settingsService';
 
 const InwardPage = lazy(() =>
   import('./components/StockTransactions').then((m) => ({ default: m.InwardPage }))
@@ -145,8 +153,8 @@ const PendingApprovalsPage = lazy(() =>
 const ProfilePage = lazy(() =>
   import('./components/AdminPages').then((m) => ({ default: m.ProfilePage }))
 );
-const SettingsPage = lazy(() =>
-  import('./components/AdminPages').then((m) => ({ default: m.SettingsPage }))
+const SettingsModule = lazy(() =>
+  import('./components/SettingsModule').then((m) => ({ default: m.SettingsModule }))
 );
 
 const NAV_ITEMS: { id: PageId; label: string; icon: string; adminOnly?: boolean }[] = [
@@ -162,7 +170,7 @@ const NAV_ITEMS: { id: PageId; label: string; icon: string; adminOnly?: boolean 
   { id: 'quotation', label: 'Quotation', icon: '▤', adminOnly: true },
   { id: 'export', label: 'Backup & Export', icon: '⇩' },
   { id: 'approvals', label: 'Pending Approvals', icon: '✓', adminOnly: true },
-  { id: 'settings', label: 'Admin Settings', icon: '⚙', adminOnly: true },
+  { id: 'settings', label: 'Settings', icon: '⚙', adminOnly: true },
 ];
 
 export default function App() {
@@ -190,6 +198,8 @@ export default function App() {
 
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [company, setCompany] = useState<CompanyProfile>(DEFAULT_COMPANY_PROFILE);
+  const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
+  const recordedLoginSessionRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -214,35 +224,8 @@ export default function App() {
   });
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const sidebarHoverTimerRef = useRef<number | null>(null);
   const [splashVisible, setSplashVisible] = useState(false);
   const playedIntroUidRef = useRef<string | null>(null);
-
-  const openSidebarDrawer = useCallback(() => {
-    if (sidebarHoverTimerRef.current) {
-      window.clearTimeout(sidebarHoverTimerRef.current);
-      sidebarHoverTimerRef.current = null;
-    }
-    setSidebarOpen(true);
-  }, []);
-
-  const scheduleCloseSidebarDrawer = useCallback(() => {
-    if (sidebarHoverTimerRef.current) {
-      window.clearTimeout(sidebarHoverTimerRef.current);
-    }
-    sidebarHoverTimerRef.current = window.setTimeout(() => {
-      setSidebarOpen(false);
-      sidebarHoverTimerRef.current = null;
-    }, 220);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (sidebarHoverTimerRef.current) {
-        window.clearTimeout(sidebarHoverTimerRef.current);
-      }
-    };
-  }, []);
 
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -587,16 +570,52 @@ export default function App() {
   }, [authReady, firebaseUser, isEmailVerified]);
 
   const isApprovedMember = Boolean(
-    userProfile && userProfile.approved === true && userProfile.status === 'approved'
+    userProfile &&
+      userProfile.approved === true &&
+      userProfile.status === 'approved' &&
+      !userProfile.disabled
   );
   const isAdmin = Boolean(isApprovedMember && userProfile?.role === 'Admin');
 
-  // Lightweight single-doc listeners for Dashboard branchStats & company profile
+  // Record login history & active session once per verified approved session
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !isApprovedMember || !userProfile) return;
+    const sessionId = getOrCreateLocalSessionId();
+    const recordKey = `${firebaseUser.uid}:${sessionId}`;
+    if (recordedLoginSessionRef.current === recordKey) return;
+    recordedLoginSessionRef.current = recordKey;
+
+    const method = firebaseUser.providerData.some((p) => p.providerId === 'google.com')
+      ? 'Google Sign-In'
+      : firebaseUser.providerData.some((p) => p.providerId === 'phone')
+        ? 'Phone OTP'
+        : 'Email / Password';
+
+    void recordLoginHistory({
+      uid: firebaseUser.uid,
+      name: userProfile.name || userProfile.email,
+      email: userProfile.email || firebaseUser.email || '',
+      role: userProfile.role,
+      method,
+      branch: selectedBranch,
+    });
+    void upsertActiveSession({
+      sessionId,
+      uid: firebaseUser.uid,
+      name: userProfile.name || userProfile.email,
+      email: userProfile.email || firebaseUser.email || '',
+      role: userProfile.role,
+      branch: selectedBranch,
+    });
+  }, [authReady, firebaseUser, isApprovedMember, userProfile, selectedBranch]);
+
+  // Lightweight single-doc listeners for Dashboard branchStats, company profile & app settings
   // (Never subscribes to full products, history, or vendors collections!)
   useEffect(() => {
     if (!authReady || !firebaseUser || !isApprovedMember) {
       setBranchStats(createEmptyBranchStats(selectedBranch));
       setCompany(DEFAULT_COMPANY_PROFILE);
+      setAppSettings(DEFAULT_APP_SETTINGS);
       return;
     }
 
@@ -641,9 +660,25 @@ export default function App() {
       (err) => handleFirestoreError(err, OperationType.GET, 'settings/companyProfile')
     );
 
+    const unsubAppSettings = onSnapshot(
+      doc(db, 'settings', 'appSettings'),
+      (snap) => {
+        if (snap.exists()) {
+          setAppSettings(mergeAppSettings(snap.data() as Partial<AppSettings>));
+        } else {
+          setAppSettings(DEFAULT_APP_SETTINGS);
+        }
+      },
+      () => {
+        // Fallback to defaults if rules/doc aren't ready yet
+        setAppSettings(DEFAULT_APP_SETTINGS);
+      }
+    );
+
     return () => {
       unsubStats();
       unsubProfile();
+      unsubAppSettings();
     };
   }, [authReady, firebaseUser, isApprovedMember, isAdmin, selectedBranch, bumpDataVersion]);
 
@@ -1164,6 +1199,9 @@ export default function App() {
   };
 
   const handleSignOut = async () => {
+    const sid = getOrCreateLocalSessionId();
+    await removeActiveSession(sid);
+    recordedLoginSessionRef.current = null;
     await signOut(auth);
     setIsEmailVerified(false);
     setActivePage('dashboard');
@@ -1621,6 +1659,26 @@ export default function App() {
         Date.now()
       );
       bumpDataVersion();
+      if (userProfile && appSettings.inventory.trackStockMovements) {
+        void logActivity({
+          actor: {
+            uid: firebaseUser.uid,
+            name: userProfile.name || userProfile.email,
+            email: userProfile.email,
+            role: userProfile.role,
+          },
+          action: existing ? 'Stock Inward' : 'Product Added',
+          productName: buildProductLabel({
+            category: payload.category,
+            brand: payload.brand,
+            model: payload.model,
+            spec: payload.spec,
+          }),
+          previousValue: existing ? `Qty: ${existing.qty}` : 'New SKU',
+          updatedValue: `+${payload.qty} inward (${cleanVendor})`,
+          branch: targetBranch,
+        });
+      }
       if (!payload.isBulk) {
         notify(`Product added to ${getBranchLabel(targetBranch)}`);
       }
@@ -1928,6 +1986,21 @@ export default function App() {
         Date.now()
       );
       bumpDataVersion();
+      if (userProfile && appSettings.inventory.trackStockMovements) {
+        void logActivity({
+          actor: {
+            uid: firebaseUser.uid,
+            name: userProfile.name || userProfile.email,
+            email: userProfile.email,
+            role: userProfile.role,
+          },
+          action: 'Stock Outward',
+          productName: payload.productId,
+          previousValue: `Outward entry`,
+          updatedValue: `-${payload.qty} outward (${cleanVendor})`,
+          branch: selectedBranch,
+        });
+      }
       if (!payload.remarks.startsWith('Bulk outward')) {
         notify('Stock outward saved successfully');
       }
@@ -2267,6 +2340,21 @@ export default function App() {
       });
 
       bumpDataVersion();
+      if (userProfile && appSettings.inventory.trackStockMovements) {
+        void logActivity({
+          actor: {
+            uid: firebaseUser.uid,
+            name: userProfile.name || userProfile.email,
+            email: userProfile.email,
+            role: userProfile.role,
+          },
+          action: 'Stock Outward',
+          productName: `Combo Outward (${payload.items.length} items)`,
+          previousValue: 'Batch outward',
+          updatedValue: `${payload.items.reduce((s, i) => s + i.qty, 0)} units to ${cleanVendor}`,
+          branch: selectedBranch,
+        });
+      }
       notify(`${payload.items.length} products outward saved for ${cleanVendor}`);
       return true;
     } catch (err) {
@@ -2801,6 +2889,21 @@ export default function App() {
       }
 
       bumpDataVersion();
+      if (userProfile) {
+        void logActivity({
+          actor: {
+            uid: firebaseUser.uid,
+            name: userProfile.name || userProfile.email,
+            email: userProfile.email,
+            role: userProfile.role,
+          },
+          action: 'Product Edited',
+          productName: newProductLabel,
+          previousValue: `Qty: ${oldQty}, Cat: ${product.category}`,
+          updatedValue: `Qty: ${qty}, Cat: ${category}`,
+          branch,
+        });
+      }
       notify(
         histSnap.size > 0
           ? `Product & ${histSnap.size} history record${
@@ -2850,6 +2953,21 @@ export default function App() {
             tx.set(statsRef, toFirestoreBranchStatsPayload(nextStats, firebaseUser.uid));
           });
           bumpDataVersion();
+          if (userProfile) {
+            void logActivity({
+              actor: {
+                uid: firebaseUser.uid,
+                name: userProfile.name || userProfile.email,
+                email: userProfile.email,
+                role: userProfile.role,
+              },
+              action: 'Product Deleted',
+              productName: buildProductLabel(p),
+              previousValue: `Qty: ${p.qty}`,
+              updatedValue: 'Deleted',
+              branch: normalizeBranch(p.branch),
+            });
+          }
           notify('This item was deleted successfully');
         } catch (err) {
           handleFirestoreError(err, OperationType.DELETE, `products/${p.id}`);
@@ -2896,6 +3014,21 @@ export default function App() {
             tx.set(statsRef, toFirestoreBranchStatsPayload(nextStats, firebaseUser.uid));
           });
           bumpDataVersion();
+          if (userProfile) {
+            void logActivity({
+              actor: {
+                uid: firebaseUser.uid,
+                name: userProfile.name || userProfile.email,
+                email: userProfile.email,
+                role: userProfile.role,
+              },
+              action: 'Transaction Deleted',
+              productName: h.product,
+              previousValue: `${h.type} Qty ${h.qty} (${h.party})`,
+              updatedValue: 'Deleted',
+              branch: normalizeBranch(h.branch),
+            });
+          }
           notify('History entry deleted');
         } catch (err) {
           handleFirestoreError(err, OperationType.DELETE, `history/${h.id}`);
@@ -3028,6 +3161,21 @@ export default function App() {
         status: 'approved',
         updatedAt: serverTimestamp(),
       });
+      if (userProfile && firebaseUser) {
+        void logActivity({
+          actor: {
+            uid: firebaseUser.uid,
+            name: userProfile.name || userProfile.email,
+            email: userProfile.email,
+            role: userProfile.role,
+          },
+          action: 'User Approved',
+          productName: `${target.name || target.email}`,
+          previousValue: target.status,
+          updatedValue: 'approved',
+          branch: selectedBranch,
+        });
+      }
       notify(`${target.name || target.email} approved! Ab woh portal mein login kar sakte hain.`);
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `users/${target.uid}`);
@@ -3163,7 +3311,7 @@ export default function App() {
     export: 'Backup & Export',
     approvals: 'Pending Approvals',
     profile: 'Company Profile',
-    settings: 'Admin Settings',
+    settings: 'Settings',
   };
 
   const hasPasswordProvider = Boolean(
@@ -3248,22 +3396,16 @@ export default function App() {
             onClick={() => setSidebarOpen(false)}
           />
 
-          {/* Collapsible Hover/Touch Sidebar Drawer */}
+          {/* Click/Tap-Only Sidebar Drawer */}
           <aside
-            onPointerEnter={(e) => {
-              if (e.pointerType === 'mouse') openSidebarDrawer();
-            }}
-            onPointerLeave={(e) => {
-              if (e.pointerType === 'mouse') scheduleCloseSidebarDrawer();
-            }}
-            className={`fixed inset-y-0 left-0 z-40 flex w-[250px] flex-col overflow-y-auto bg-[#111c2b] px-3.5 py-6 text-white transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+            className={`fixed inset-y-0 left-0 z-40 flex w-[250px] flex-col overflow-y-auto bg-[#111c2b] px-3.5 py-6 text-white ${
               sidebarOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
             }`}
           >
             <div className="flex items-center justify-between gap-2 px-3 pb-4 text-lg font-extrabold leading-tight">
               <div className="flex min-w-0 items-center gap-2.5">
                 <img
-                  src="/assets/logo.png"
+                  src={company.logoDataUrl || '/assets/logo.png'}
                   alt="Ajeet Electronics logo"
                   className="h-[42px] w-[42px] shrink-0 rounded-lg bg-white object-contain p-0.5"
                 />
@@ -3357,14 +3499,6 @@ export default function App() {
 
             <div className="mt-5 space-y-2 border-t border-[#34465a] pt-3.5">
               <PWAInstallButton variant="sidebar" onNotify={notify} />
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="flex w-full items-center gap-3 rounded-[9px] bg-[#26384c] px-3.5 py-3 text-left text-sm font-semibold text-white hover:bg-[#3a4e65]"
-              >
-                <span className="w-[22px] text-center text-[17px]">↗</span>
-                <span>Logout</span>
-              </button>
             </div>
 
             <div className="px-3 pt-4 text-xs text-[#8292a5]">
@@ -3378,20 +3512,8 @@ export default function App() {
               <div className="flex min-w-0 items-center gap-3">
                 <button
                   type="button"
-                  onPointerEnter={(e) => {
-                    if (e.pointerType === 'mouse') openSidebarDrawer();
-                  }}
-                  onPointerLeave={(e) => {
-                    if (e.pointerType === 'mouse') scheduleCloseSidebarDrawer();
-                  }}
-                  onClick={() => {
-                    if (sidebarHoverTimerRef.current) {
-                      window.clearTimeout(sidebarHoverTimerRef.current);
-                      sidebarHoverTimerRef.current = null;
-                    }
-                    setSidebarOpen((v) => !v);
-                  }}
-                  className="inline-flex items-center justify-center rounded-lg bg-[#111c2b] px-3 py-2 text-base font-bold text-white shadow-sm transition hover:bg-[#1e3148]"
+                  onClick={() => setSidebarOpen((v) => !v)}
+                  className="inline-flex items-center justify-center rounded-lg bg-[#111c2b] px-3 py-2 text-base font-bold text-white shadow-sm hover:bg-[#1e3148]"
                   aria-label="Open menu"
                 >
                   ☰
@@ -3424,13 +3546,14 @@ export default function App() {
                 <PWAInstallButton variant="header" onNotify={notify} />
                 <button
                   type="button"
-                  onClick={() => showPage('profile')}
-                  className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] bg-[#e9eef7] px-3 py-2 text-xs font-bold text-[#26364b] hover:bg-[#dce4f2]"
+                  onClick={handleSignOut}
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
                 >
-                  <span>Company Profile</span>
+                  <span>↗</span>
+                  <span>Logout</span>
                 </button>
                 <img
-                  src="/assets/logo.png"
+                  src={company.logoDataUrl || '/assets/logo.png'}
                   alt="Ajeet Electronics logo"
                   title="Play solar intro"
                   role="button"
@@ -3699,15 +3822,26 @@ export default function App() {
                 </Suspense>
               )}
 
-              {activePage === 'settings' && isAdmin && userProfile && (
+              {activePage === 'settings' && userProfile && (
                 <Suspense fallback={lazyFallback}>
-                  <SettingsPage
+                  <SettingsModule
+                    company={company}
+                    settings={appSettings}
                     currentUser={userProfile}
-                    adminMobile={company.adminMobile}
+                    users={users}
+                    branch={selectedBranch}
+                    isAdmin={isAdmin}
+                    isPrimaryAdmin={isPrimaryAdminUser}
                     hasPasswordProvider={hasPasswordProvider}
+                    onSaveCompanyProfile={handleSaveCompanyProfile}
                     onSaveAdminDetails={handleSaveAdminDetails}
                     onSetOrUpdatePassword={handleSetOrUpdatePassword}
                     onSendResetEmail={handleSendOwnPasswordReset}
+                    onRefreshUsers={handleRefreshUsers}
+                    onRestoreBackup={(snapshot) =>
+                      handleRestoreBackup(snapshot as BackupSnapshot, 'merge')
+                    }
+                    onRefreshAfterImport={bumpDataVersion}
                     onNotify={notify}
                   />
                 </Suspense>

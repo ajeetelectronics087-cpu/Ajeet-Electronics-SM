@@ -1629,7 +1629,9 @@ export async function fetchMonthlySalesVsPurchaseSeries(opts: {
 
 export async function fetchDashboardPeriodTotals(opts: {
   branch: BranchId;
-  dateScope: 'today' | 'month' | '30d' | 'all';
+  dateScope: 'today' | 'month' | '30d' | 'all' | 'custom';
+  customFrom?: string;
+  customTo?: string;
   currentStats: BranchStats;
   refreshKey?: number;
 }): Promise<DashboardPeriodTotals> {
@@ -1653,16 +1655,33 @@ export async function fetchDashboardPeriodTotals(opts: {
     };
   }
 
-  const cacheKey = `${opts.branch}:${opts.dateScope}:${opts.refreshKey ?? 0}`;
+  const thirtyDaysDt = new Date(`${today}T00:00:00`);
+  thirtyDaysDt.setDate(thirtyDaysDt.getDate() - 29);
+  const thirtyStart = thirtyDaysDt.toISOString().slice(0, 10);
+
+  const rangeFrom =
+    opts.dateScope === 'custom'
+      ? opts.customFrom && opts.customFrom <= (opts.customTo || today)
+        ? opts.customFrom
+        : opts.customTo || today
+      : thirtyStart;
+  const rangeTo =
+    opts.dateScope === 'custom'
+      ? opts.customTo && opts.customTo >= (opts.customFrom || opts.customTo)
+        ? opts.customTo
+        : opts.customFrom || today
+      : today;
+
+  const hasDateRange = opts.dateScope === '30d' || opts.dateScope === 'custom';
+  const cacheKey = hasDateRange
+    ? `${opts.branch}:${opts.dateScope}:${rangeFrom}:${rangeTo}:${opts.refreshKey ?? 0}`
+    : `${opts.branch}:${opts.dateScope}:${opts.refreshKey ?? 0}`;
   const cached = periodTotalsCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < 60_000) {
     return cached.totals;
   }
 
   const histCol = collection(db, 'history');
-  const thirtyDaysDt = new Date(`${today}T00:00:00`);
-  thirtyDaysDt.setDate(thirtyDaysDt.getDate() - 29);
-  const thirtyStart = thirtyDaysDt.toISOString().slice(0, 10);
 
   const allStatsOutQty =
     s.solarPanelTotalOut + s.batteryTotalOut + s.inverterTotalOut + s.otherItemTotalOut;
@@ -1678,9 +1697,9 @@ export async function fetchDashboardPeriodTotals(opts: {
       where('branch', '==', opts.branch),
       where('type', '==', 'IN'),
     ];
-    if (opts.dateScope === '30d') {
-      outConstraints.push(where('date', '>=', thirtyStart), where('date', '<=', today));
-      inConstraints.push(where('date', '>=', thirtyStart), where('date', '<=', today));
+    if (hasDateRange) {
+      outConstraints.push(where('date', '>=', rangeFrom), where('date', '<=', rangeTo));
+      inConstraints.push(where('date', '>=', rangeFrom), where('date', '<=', rangeTo));
     }
 
     const [outAgg, inAgg] = await Promise.all([
@@ -1713,12 +1732,12 @@ export async function fetchDashboardPeriodTotals(opts: {
     let snap: QuerySnapshot<DocumentData>;
     try {
       snap = await getDocs(
-        opts.dateScope === '30d'
+        hasDateRange
           ? query(
               histCol,
               where('branch', '==', opts.branch),
-              where('date', '>=', thirtyStart),
-              where('date', '<=', today),
+              where('date', '>=', rangeFrom),
+              where('date', '<=', rangeTo),
               orderBy('date', 'desc'),
               limit(800)
             )
@@ -1736,7 +1755,7 @@ export async function fetchDashboardPeriodTotals(opts: {
     snap.docs.forEach((d) => {
       const h = d.data() as StockHistoryEntry;
       if (normalizeBranch(h.branch) !== opts.branch) return;
-      if (opts.dateScope === '30d' && ((h.date || '') < thirtyStart || (h.date || '') > today)) {
+      if (hasDateRange && ((h.date || '') < rangeFrom || (h.date || '') > rangeTo)) {
         return;
       }
       const q = Math.max(0, Number(h.qty) || 0);

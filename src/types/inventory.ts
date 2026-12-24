@@ -1,5 +1,5 @@
 export type ProductCategory = 'Solar Panel' | 'Inverter' | 'Battery' | 'Other Item';
-export type UserRole = 'Admin' | 'Staff';
+export type UserRole = 'Admin' | 'Manager' | 'Staff';
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
 export type TransactionType = 'IN' | 'OUT';
 export type PaymentStatus = 'Paid' | 'Pending' | 'Partial';
@@ -144,6 +144,17 @@ export const BLUEPRINT_LIMITS = {
 export const PAGE_SIZE_OPTIONS = [20, 50, 100] as const;
 export type PageSizeOption = (typeof PAGE_SIZE_OPTIONS)[number];
 
+export interface UserPermissions {
+  canAddInward: boolean;
+  canAddOutward: boolean;
+  canEditProducts: boolean;
+  canDeleteProducts: boolean;
+  canAdjustStock: boolean;
+  canViewReports: boolean;
+  canManageVendors: boolean;
+  canExportData: boolean;
+}
+
 export interface UserProfile {
   uid: string;
   name: string;
@@ -152,6 +163,8 @@ export interface UserProfile {
   role: UserRole;
   approved: boolean;
   status: ApprovalStatus;
+  disabled?: boolean;
+  permissions?: UserPermissions;
   lastLogin?: unknown;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -315,6 +328,7 @@ export interface CompanyProfile {
   adminMobile: string;
   kanpurAddress?: string;
   kanpurPhone?: string;
+  logoDataUrl?: string;
   updatedBy?: string;
   updatedAt?: unknown;
 }

@@ -177,7 +177,7 @@ export type DashboardMetricPage =
   | 'monthlyPurchase'
   | 'pendingPayments';
 
-type DateScopePreset = 'today' | 'month' | '30d' | 'all';
+type DateScopePreset = 'today' | 'month' | '30d' | 'all' | 'custom';
 
 export const DashboardPage: React.FC<{
   branch: BranchId;
@@ -210,6 +210,8 @@ export const DashboardPage: React.FC<{
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search, 300);
   const [dateScope, setDateScope] = useState<DateScopePreset>('month');
+  const [customFrom, setCustomFrom] = useState<string>(() => `${todayISO().slice(0, 7)}-01`);
+  const [customTo, setCustomTo] = useState<string>(() => todayISO());
   const [refreshing, setRefreshing] = useState(false);
 
   // Instant indexed search state
@@ -256,13 +258,21 @@ export const DashboardPage: React.FC<{
     if (dateScope === 'today') return formatShortDateDisplay(today);
     if (dateScope === 'month') return `${formatShortDateDisplay(monthStart)} - ${formatShortDateDisplay(today)}`;
     if (dateScope === '30d') return `${formatShortDateDisplay(thirtyDaysAgo)} - ${formatShortDateDisplay(today)}`;
+    if (dateScope === 'custom') {
+      const from = customFrom || today;
+      const to = customTo || today;
+      return from === to
+        ? formatShortDateDisplay(from)
+        : `${formatShortDateDisplay(from <= to ? from : to)} - ${formatShortDateDisplay(from <= to ? to : from)}`;
+    }
     return 'All Time Records';
-  }, [dateScope, monthStart, thirtyDaysAgo, today]);
+  }, [dateScope, monthStart, thirtyDaysAgo, today, customFrom, customTo]);
 
   const periodLabelPrefix = useMemo(() => {
     if (dateScope === 'today') return 'Today';
     if (dateScope === 'month') return 'Monthly';
     if (dateScope === '30d') return '30-Day';
+    if (dateScope === 'custom') return 'Custom';
     return 'All-Time';
   }, [dateScope]);
 
@@ -294,6 +304,8 @@ export const DashboardPage: React.FC<{
     void fetchDashboardPeriodTotals({
       branch,
       dateScope,
+      customFrom,
+      customTo,
       currentStats: s,
       refreshKey: refreshTrigger,
     })
@@ -317,7 +329,7 @@ export const DashboardPage: React.FC<{
     return () => {
       cancelled = true;
     };
-  }, [branch, dateScope, s, refreshTrigger]);
+  }, [branch, dateScope, customFrom, customTo, s, refreshTrigger]);
 
   // Load real 6-month Sales vs Purchase chart series
   useEffect(() => {
@@ -595,8 +607,32 @@ export const DashboardPage: React.FC<{
                 <option value="month">This Month</option>
                 <option value="30d">Last 30 Days</option>
                 <option value="all">All Time</option>
+                <option value="custom">Custom Date</option>
               </select>
             </div>
+
+            {dateScope === 'custom' && (
+              <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 py-1.5">
+                <input
+                  type="date"
+                  aria-label="From date"
+                  value={customFrom}
+                  max={customTo || today}
+                  onChange={(e) => setCustomFrom(e.target.value)}
+                  className="rounded border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-[#0f2444] focus:border-[#347ee8] focus:outline-none"
+                />
+                <span className="text-[11px] font-bold text-slate-500">to</span>
+                <input
+                  type="date"
+                  aria-label="To date"
+                  value={customTo}
+                  min={customFrom || undefined}
+                  max={today}
+                  onChange={(e) => setCustomTo(e.target.value)}
+                  className="rounded border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-[#0f2444] focus:border-[#347ee8] focus:outline-none"
+                />
+              </div>
+            )}
 
             <button
               type="button"

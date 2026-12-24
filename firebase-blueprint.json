@@ -70,7 +70,7 @@
         },
         "role": {
           "type": "string",
-          "enum": ["Admin", "Staff"],
+          "enum": ["Admin", "Manager", "Staff"],
           "description": "Access control role."
         },
         "approved": {
@@ -81,6 +81,14 @@
           "type": "string",
           "enum": ["pending", "approved", "rejected"],
           "description": "Onboarding approval workflow status."
+        },
+        "disabled": {
+          "type": "boolean",
+          "description": "Whether the account is temporarily deactivated by Admin."
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Granular module permissions assigned by Admin."
         },
         "lastLogin": {
           "type": "string",
@@ -402,6 +410,11 @@
           "description": "Kanpur branch contact phone number.",
           "maxLength": 20
         },
+        "logoDataUrl": {
+          "type": "string",
+          "description": "Compressed company logo image data URL.",
+          "maxLength": 150000
+        },
         "updatedBy": {
           "type": "string",
           "description": "UID of the admin who updated the profile.",
@@ -438,7 +451,7 @@
         },
         "role": {
           "type": "string",
-          "enum": ["Admin", "Staff"],
+          "enum": ["Admin", "Manager", "Staff"],
           "description": "Role holding this mobile number."
         },
         "createdAt": {
@@ -543,6 +556,93 @@
         }
       },
       "required": ["branch", "totalProducts", "totalUnits", "todayDate", "monthPrefix", "updatedBy", "updatedAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Portal configuration covering product, inventory, invoice, notification, security, and general settings.",
+      "type": "object",
+      "properties": {
+        "products": { "type": "object" },
+        "inventory": { "type": "object" },
+        "invoice": { "type": "object" },
+        "notifications": { "type": "object" },
+        "security": { "type": "object" },
+        "general": { "type": "object" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["products", "inventory", "invoice", "notifications", "security", "general", "updatedBy", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Immutable audit trail of important portal actions.",
+      "type": "object",
+      "properties": {
+        "userUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "userRole": { "type": "string", "enum": ["Admin", "Manager", "Staff"] },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "productName": { "type": "string", "maxLength": 400 },
+        "previousValue": { "type": "string", "maxLength": 500 },
+        "updatedValue": { "type": "string", "maxLength": 500 },
+        "branch": { "type": "string", "enum": ["gursahaiganj", "kanpur"] },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userUid", "userName", "userRole", "action", "productName", "previousValue", "updatedValue", "timestamp"]
+    },
+    "LoginHistory": {
+      "title": "LoginHistory",
+      "description": "Immutable login audit trail per user session.",
+      "type": "object",
+      "properties": {
+        "userUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "userRole": { "type": "string", "enum": ["Admin", "Manager", "Staff"] },
+        "method": { "type": "string", "maxLength": 60 },
+        "device": { "type": "string", "maxLength": 200 },
+        "branch": { "type": "string", "enum": ["gursahaiganj", "kanpur"] },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userUid", "userEmail", "method", "device", "timestamp"]
+    },
+    "UserSession": {
+      "title": "UserSession",
+      "description": "Active browser session tracking for security management.",
+      "type": "object",
+      "properties": {
+        "userUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "userRole": { "type": "string", "enum": ["Admin", "Manager", "Staff"] },
+        "device": { "type": "string", "maxLength": 200 },
+        "branch": { "type": "string", "enum": ["gursahaiganj", "kanpur"] },
+        "active": { "type": "boolean" },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "lastSeenAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userUid", "userEmail", "device", "active", "startedAt", "lastSeenAt"]
+    },
+    "DamagedStock": {
+      "title": "DamagedStock",
+      "description": "Damaged, warranty-claim, or scrapped stock entries tracked separately from sellable stock.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "maxLength": 128 },
+        "productLabel": { "type": "string", "minLength": 1, "maxLength": 220 },
+        "category": { "type": "string", "maxLength": 80 },
+        "qty": { "type": "number" },
+        "serials": { "type": "array" },
+        "reason": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["Open", "Under Warranty", "Scrapped", "Repaired"] },
+        "branch": { "type": "string", "enum": ["gursahaiganj", "kanpur"] },
+        "reportedBy": { "type": "string", "maxLength": 120 },
+        "reportedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productLabel", "category", "qty", "reason", "status", "branch", "reportedBy", "reportedByUid", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -576,7 +676,7 @@
     },
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/CompanyProfile" },
-      "description": "Company profile and admin configuration documents."
+      "description": "Company profile (companyProfile) and application settings (appSettings) documents."
     },
     "/phone_lookup/{phone}": {
       "schema": { "$ref": "#/entities/PhoneLookup" },
@@ -585,6 +685,22 @@
     "/branchStats/{branchId}": {
       "schema": { "$ref": "#/entities/BranchStats" },
       "description": "Pre-aggregated branch summary statistics for instant dashboard KPIs."
+    },
+    "/activityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Immutable append-only activity log audit trail."
+    },
+    "/loginHistory/{entryId}": {
+      "schema": { "$ref": "#/entities/LoginHistory" },
+      "description": "Immutable login history entries."
+    },
+    "/userSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/UserSession" },
+      "description": "Active browser session documents."
+    },
+    "/damagedStock/{itemId}": {
+      "schema": { "$ref": "#/entities/DamagedStock" },
+      "description": "Damaged stock and warranty tracking records."
     }
   }
 }

@@ -2,15 +2,272 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Public single-doc lookup for 10-digit mobile -> email resolution during login/reset
-    match /phone_lookup/{phone} {
-      allow get: if phone.matches('^[0-9]{10}$');
-      allow list, write: if request.auth != null;
+    // =========================================================================
+    // Helper Primitives
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
     }
 
-    // Global rule: allow read and write for any authenticated user
+    function isPrimaryAdminEmail() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && (
+          request.auth.token.email == 'ajeetelectronics087@gmail.com'
+          || request.auth.token.email == 'ajeetelectronics87@gmail.com'
+        );
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        isPrimaryAdminEmail()
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function userDocExists() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function isApprovedMember() {
+      return isAdmin() || (
+        userDocExists()
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.approved == true
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'approved'
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('disabled', false) != true
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidMobile(mobile) {
+      return mobile is string && mobile.matches('^[0-9]{10}$');
+    }
+
+    function isValidRole(role) {
+      return role in ['Admin', 'Manager', 'Staff'];
+    }
+
+    // =========================================================================
+    // Public Single-Doc Phone -> Email Resolution (Login / Reset)
+    // =========================================================================
+    match /phone_lookup/{phone} {
+      allow get: if isValidMobile(phone);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() || (
+        isSignedIn()
+        && isValidMobile(phone)
+        && request.resource.data.keys().hasOnly(['email', 'uid'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.email is string
+        && request.resource.data.email.size() >= 3
+        && request.resource.data.email.size() <= 160
+      );
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+    }
+
+    // =========================================================================
+    // Trusted Admin Registry
+    // =========================================================================
+    match /admins/{userId} {
+      allow get: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(userId) && (
+        isAdmin()
+        || (isPrimaryAdminEmail() && request.auth.uid == userId)
+      );
+      allow delete: if isAdmin() && userId != request.auth.uid;
+    }
+
+    // =========================================================================
+    // Users & Roles (PII protected — only self or Admin can read)
+    // =========================================================================
+    match /users/{userId} {
+      allow get: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && (
+        isAdmin()
+        || (
+          isSignedIn()
+          && request.auth.uid == userId
+          && isValidRole(request.resource.data.role)
+          && (
+            (
+              isPrimaryAdminEmail()
+              && request.resource.data.role == 'Admin'
+              && request.resource.data.approved == true
+              && request.resource.data.status == 'approved'
+            )
+            || (
+              request.resource.data.role == 'Staff'
+              && request.resource.data.approved == false
+              && request.resource.data.status == 'pending'
+            )
+          )
+        )
+      );
+      allow update: if isAdmin() || (
+        isSignedIn()
+        && request.auth.uid == userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLogin', 'updatedAt'])
+      );
+      allow delete: if isAdmin() && userId != request.auth.uid;
+    }
+
+    // =========================================================================
+    // Mobile Uniqueness Claims & One-Time Reuse Permissions
+    // =========================================================================
+    match /mobileClaims/{mobile} {
+      allow get: if isSignedIn() && isValidMobile(mobile);
+      allow list: if isAdmin();
+      allow create: if isValidMobile(mobile) && (
+        isAdmin()
+        || (
+          isSignedIn()
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.role == 'Staff'
+        )
+      );
+      allow update: if isValidMobile(mobile) && (
+        isAdmin()
+        || (
+          isSignedIn()
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.role == 'Staff'
+          && exists(/databases/$(database)/documents/reuseNumbers/$(mobile))
+        )
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /reuseNumbers/{mobile} {
+      allow get: if isSignedIn() && isValidMobile(mobile);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin();
+      allow delete: if isAdmin() || (
+        isSignedIn()
+        && isValidMobile(mobile)
+        && getAfter(/databases/$(database)/documents/mobileClaims/$(mobile)).data.uid == request.auth.uid
+      );
+    }
+
+    // =========================================================================
+    // Company Profile & Application Settings (Admin-only write)
+    // =========================================================================
+    match /settings/{settingId} {
+      allow get: if isSignedIn();
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        || (isPrimaryAdminEmail() && settingId == 'companyProfile');
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // Core Inventory Collections (Preserved Existing Staff & Admin Access)
+    // =========================================================================
+    match /products/{productId} {
+      allow get, list: if isApprovedMember();
+      allow create, update: if isApprovedMember()
+        && request.resource.data.qty is number
+        && request.resource.data.qty >= 0
+        && request.resource.data.qty <= 1000000;
+      allow delete: if isAdmin();
+    }
+
+    match /history/{historyId} {
+      allow get, list: if isApprovedMember();
+      allow create: if isApprovedMember()
+        && request.resource.data.userUid == request.auth.uid
+        && request.resource.data.qty is number
+        && request.resource.data.qty >= 0
+        && request.resource.data.qty <= 1000000;
+      allow update: if isApprovedMember();
+      allow delete: if isAdmin();
+    }
+
+    match /vendors/{vendorId} {
+      allow get, list, create, update: if isApprovedMember();
+      allow delete: if isAdmin();
+    }
+
+    match /branchStats/{branchId} {
+      allow get, list, create, update: if isApprovedMember();
+      allow delete: if isAdmin();
+    }
+
+    // =========================================================================
+    // Immutable Activity Logs (Append-only — zero update/delete permitted)
+    // =========================================================================
+    match /activityLogs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isApprovedMember()
+        && request.resource.data.userUid == request.auth.uid
+        && request.resource.data.userName is string
+        && request.resource.data.userName.size() > 0
+        && request.resource.data.userName.size() <= 120
+        && request.resource.data.action is string
+        && request.resource.data.action.size() > 0
+        && request.resource.data.action.size() <= 80
+        && request.resource.data.productName is string
+        && request.resource.data.productName.size() <= 400
+        && request.resource.data.previousValue is string
+        && request.resource.data.previousValue.size() <= 500
+        && request.resource.data.updatedValue is string
+        && request.resource.data.updatedValue.size() <= 500
+        && request.resource.data.timestamp == request.time;
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // Security: Login History (Immutable) & Active User Sessions
+    // =========================================================================
+    match /loginHistory/{entryId} {
+      allow get, list: if isAdmin() || (isSignedIn() && resource.data.userUid == request.auth.uid);
+      allow create: if isSignedIn()
+        && request.resource.data.userUid == request.auth.uid
+        && request.resource.data.userEmail is string
+        && request.resource.data.userEmail.size() <= 160
+        && request.resource.data.method is string
+        && request.resource.data.method.size() > 0
+        && request.resource.data.method.size() <= 60
+        && request.resource.data.device is string
+        && request.resource.data.device.size() <= 200
+        && request.resource.data.timestamp == request.time;
+      allow update, delete: if false;
+    }
+
+    match /userSessions/{sessionId} {
+      allow get, list: if isAdmin() || (isSignedIn() && resource.data.userUid == request.auth.uid);
+      allow create, update: if isSignedIn()
+        && request.resource.data.userUid == request.auth.uid
+        && request.resource.data.device is string
+        && request.resource.data.device.size() <= 200;
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.userUid == request.auth.uid);
+    }
+
+    // =========================================================================
+    // Damaged Stock Tracking
+    // =========================================================================
+    match /damagedStock/{itemId} {
+      allow get, list: if isApprovedMember();
+      allow create: if isApprovedMember()
+        && request.resource.data.reportedByUid == request.auth.uid
+        && request.resource.data.qty is number
+        && request.resource.data.qty > 0
+        && request.resource.data.qty <= 1000000
+        && request.resource.data.productLabel is string
+        && request.resource.data.productLabel.size() <= 220
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() <= 400;
+      allow update, delete: if isAdmin();
+    }
+
+    // Default deny everything else
     match /{document=**} {
-      allow read, write: if request.auth != null;
+      allow read, write: if false;
     }
   }
 }
