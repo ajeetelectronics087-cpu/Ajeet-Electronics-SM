@@ -2,15 +2,19 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   Building2,
+  CheckCircle2,
   DatabaseBackup,
   FileText,
   History,
   Lock,
+  Moon,
   Package,
+  Palette,
   Plus,
   Receipt,
   ShieldCheck,
   SlidersHorizontal,
+  Sun,
   Trash2,
   Upload,
   Users,
@@ -60,7 +64,8 @@ const SECTION_NAV: {
   { id: 'notifications', label: 'Notifications', subtitle: 'Low stock & move alerts', icon: Bell },
   { id: 'backup', label: 'Backup & Data', subtitle: 'Excel export, import & JSON', icon: DatabaseBackup },
   { id: 'security', label: 'Security Settings', subtitle: 'Password, OTP & sessions', icon: ShieldCheck },
-  { id: 'logs', label: 'Activity Logs', subtitle: 'Immutable audit trail', icon: History },
+  { id: 'logs', label: 'Activity Logs', subtitle: 'Audit trail & log cleanup', icon: History },
+  { id: 'theme', label: 'Theme', subtitle: 'Light & Dark appearance', icon: Palette },
   { id: 'general', label: 'General Settings', subtitle: 'Date, timezone & defaults', icon: SlidersHorizontal },
 ];
 
@@ -113,6 +118,26 @@ export const SettingsModule: React.FC<{
   const [newCatUnit, setNewCatUnit] = useState('Pcs');
   const [newBrand, setNewBrand] = useState('');
   const [newUnit, setNewUnit] = useState('');
+  const [themeMode, setThemeMode] = useState<'light' | 'dark'>(() => {
+    try {
+      return localStorage.getItem('ae_theme_mode') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+
+  const handleSelectTheme = (mode: 'light' | 'dark') => {
+    setThemeMode(mode);
+    try {
+      localStorage.setItem('ae_theme_mode', mode);
+    } catch {
+      // Ignore storage access errors
+    }
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('ae-theme-dark', mode === 'dark');
+    }
+    onNotify(`Theme switched to ${mode === 'dark' ? 'Dark Mode' : 'Light Mode'}.`);
+  };
 
   useEffect(() => {
     setDraft(settings);
@@ -1315,7 +1340,106 @@ export const SettingsModule: React.FC<{
         {/* 9. ACTIVITY LOGS */}
         {activeSection === 'logs' && <ActivityLogsSection onNotify={onNotify} />}
 
-        {/* 10. GENERAL SETTINGS */}
+        {/* 10. THEME */}
+        {activeSection === 'theme' && (
+          <div className="space-y-5">
+            <div className="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-4 py-3 text-xs text-[#475569]">
+              Choose your preferred workspace appearance. Your selection is saved automatically on this device and applies across the portal. Printed invoices and quotations always remain crisp white for clear printing.
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {/* Light Mode Card */}
+              <button
+                type="button"
+                onClick={() => handleSelectTheme('light')}
+                className={`group relative flex flex-col overflow-hidden rounded-2xl border-2 text-left transition ${
+                  themeMode === 'light'
+                    ? 'border-[#1d4ed8] shadow-[0_10px_28px_rgba(29,78,216,0.16)]'
+                    : 'border-[#e2e8f0] hover:border-[#94a3b8]'
+                }`}
+              >
+                <div className="relative h-28 w-full overflow-hidden bg-gradient-to-br from-[#f8fafc] via-[#f1f5f9] to-[#e2e8f0] p-3">
+                  <div className="flex h-full overflow-hidden rounded-lg border border-[#d8e1ec] bg-white shadow-sm">
+                    <div className="w-10 bg-[#111c2b] p-1.5">
+                      <div className="mb-1.5 h-2 w-full rounded bg-white/30" />
+                      <div className="mb-1 h-1.5 w-5 rounded bg-white/20" />
+                      <div className="h-1.5 w-6 rounded bg-[#38bdf8]/70" />
+                    </div>
+                    <div className="flex-1 p-2">
+                      <div className="mb-2 h-2 w-20 rounded bg-[#1e293b]/75" />
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <div className="h-8 rounded border border-[#e2e8f0] bg-[#f8fafc]" />
+                        <div className="h-8 rounded border border-[#e2e8f0] bg-[#f8fafc]" />
+                        <div className="h-8 rounded border border-[#e2e8f0] bg-[#f8fafc]" />
+                      </div>
+                      <div className="mt-2 h-3 w-full rounded bg-[#eef2f7]" />
+                    </div>
+                  </div>
+                  {themeMode === 'light' && (
+                    <span className="absolute right-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-[#1d4ed8] px-2.5 py-0.5 text-[10px] font-bold text-white shadow">
+                      <CheckCircle2 className="h-3 w-3" /> Active
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-3 bg-white px-4 py-3.5">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#fef3c7] text-[#d97706]">
+                    <Sun className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-extrabold text-[#111c2b]">Light Mode</div>
+                    <div className="text-xs text-[#64748b]">Clean bright ERP surface with high readability</div>
+                  </div>
+                </div>
+              </button>
+
+              {/* Dark Mode Card */}
+              <button
+                type="button"
+                onClick={() => handleSelectTheme('dark')}
+                className={`group relative flex flex-col overflow-hidden rounded-2xl border-2 text-left transition ${
+                  themeMode === 'dark'
+                    ? 'border-[#38bdf8] shadow-[0_10px_28px_rgba(14,165,233,0.22)]'
+                    : 'border-[#e2e8f0] hover:border-[#64748b]'
+                }`}
+              >
+                <div className="relative h-28 w-full overflow-hidden bg-gradient-to-br from-[#0b1220] via-[#111d33] to-[#1e293b] p-3">
+                  <div className="flex h-full overflow-hidden rounded-lg border border-[#2a3b56] bg-[#131f33] shadow-sm">
+                    <div className="w-10 bg-[#080f1a] p-1.5">
+                      <div className="mb-1.5 h-2 w-full rounded bg-slate-400/40" />
+                      <div className="mb-1 h-1.5 w-5 rounded bg-slate-500/40" />
+                      <div className="h-1.5 w-6 rounded bg-[#38bdf8]/80" />
+                    </div>
+                    <div className="flex-1 p-2">
+                      <div className="mb-2 h-2 w-20 rounded bg-slate-200/80" />
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <div className="h-8 rounded border border-[#263854] bg-[#0f1a2c]" />
+                        <div className="h-8 rounded border border-[#263854] bg-[#0f1a2c]" />
+                        <div className="h-8 rounded border border-[#263854] bg-[#0f1a2c]" />
+                      </div>
+                      <div className="mt-2 h-3 w-full rounded bg-[#1d2d45]" />
+                    </div>
+                  </div>
+                  {themeMode === 'dark' && (
+                    <span className="absolute right-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-[#0284c7] px-2.5 py-0.5 text-[10px] font-bold text-white shadow">
+                      <CheckCircle2 className="h-3 w-3" /> Active
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-3 bg-white px-4 py-3.5">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0f172a] text-[#38bdf8]">
+                    <Moon className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-extrabold text-[#111c2b]">Dark Mode</div>
+                    <div className="text-xs text-[#64748b]">Sleek navy-slate interface for low-light comfort</div>
+                  </div>
+                </div>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 11. GENERAL SETTINGS */}
         {activeSection === 'general' && (
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">

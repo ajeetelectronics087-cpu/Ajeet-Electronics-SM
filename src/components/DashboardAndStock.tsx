@@ -498,6 +498,11 @@ export const DashboardPage: React.FC<{
   const handleRefresh = () => {
     if (refreshing) return;
     setRefreshing(true);
+    try {
+      sessionStorage.setItem('ae_manual_reload', '1');
+    } catch {
+      // Ignore storage access errors
+    }
     window.location.reload();
   };
 

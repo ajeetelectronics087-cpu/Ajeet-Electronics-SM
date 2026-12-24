@@ -179,6 +179,34 @@ export async function fetchActivityLogs(maxItems = 200): Promise<ActivityLogEntr
   }
 }
 
+export async function deleteActivityLogEntry(logId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'activityLogs', logId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `activityLogs/${logId}`);
+  }
+}
+
+export async function clearAllActivityLogs(ids: string[]): Promise<number> {
+  const uniqueIds = Array.from(new Set(ids.filter((id) => typeof id === 'string' && id.trim().length > 0)));
+  if (uniqueIds.length === 0) return 0;
+  try {
+    let deleted = 0;
+    for (let i = 0; i < uniqueIds.length; i += 400) {
+      const chunk = uniqueIds.slice(i, i + 400);
+      const batch = writeBatch(db);
+      for (const id of chunk) {
+        batch.delete(doc(db, 'activityLogs', id));
+      }
+      await batch.commit();
+      deleted += chunk.length;
+    }
+    return deleted;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, 'activityLogs');
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Security: Device Summary, Login History, Active Sessions
 // ---------------------------------------------------------------------------

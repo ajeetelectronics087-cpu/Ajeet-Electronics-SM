@@ -42,8 +42,10 @@ import {
 } from '../types/settings';
 import {
   ParsedImportProduct,
+  clearAllActivityLogs,
   createDamagedStockEntry,
   createUserByAdmin,
+  deleteActivityLogEntry,
   deleteDamagedStockEntry,
   deleteUserRecordByAdmin,
   downloadFullFirestoreBackupJson,
@@ -1718,6 +1720,10 @@ export const ActivityLogsSection: React.FC<{ onNotify: (msg: string) => void }> 
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [actionFilter, setActionFilter] = useState<'ALL' | ActivityAction>('ALL');
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmDeleteLog, setConfirmDeleteLog] = useState<ActivityLogEntry | null>(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [clearingAll, setClearingAll] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -1735,6 +1741,39 @@ export const ActivityLogsSection: React.FC<{ onNotify: (msg: string) => void }> 
     void load();
   }, [load]);
 
+  const handleConfirmDelete = async () => {
+    if (!confirmDeleteLog) return;
+    const target = confirmDeleteLog;
+    setDeletingId(target.id);
+    try {
+      await deleteActivityLogEntry(target.id);
+      setLogs((prev) => prev.filter((item) => item.id !== target.id));
+      setConfirmDeleteLog(null);
+      onNotify('Activity log entry deleted.');
+    } catch (err) {
+      onNotify(formatFirestoreWriteError(err));
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const handleConfirmClearAll = async () => {
+    if (filtered.length === 0) return;
+    setClearingAll(true);
+    try {
+      const ids = filtered.map((l) => l.id);
+      const count = await clearAllActivityLogs(ids);
+      const idSet = new Set(ids);
+      setLogs((prev) => prev.filter((item) => !idSet.has(item.id)));
+      setConfirmClearAll(false);
+      onNotify(`Deleted ${count} activity log${count === 1 ? '' : 's'}.`);
+    } catch (err) {
+      onNotify(formatFirestoreWriteError(err));
+    } finally {
+      setClearingAll(false);
+    }
+  };
+
   const filtered = logs.filter((l) => {
     if (actionFilter !== 'ALL' && l.action !== actionFilter) return false;
     const q = search.trim().toLowerCase();
@@ -1748,7 +1787,7 @@ export const ActivityLogsSection: React.FC<{ onNotify: (msg: string) => void }> 
   return (
     <div className="space-y-4">
       <div className="rounded-xl border border-[#cfe0f7] bg-[#eef5ff] px-4 py-2.5 text-xs font-semibold text-[#1e40af]">
-        Activity logs are append-only and protected by Firestore security rules. Records cannot be edited or deleted.
+        Activity logs record all inventory, user, and settings changes. Only Admin can delete log entries.
       </div>
 
       <div className="flex flex-wrap items-center gap-2.5">
@@ -1779,10 +1818,20 @@ export const ActivityLogsSection: React.FC<{ onNotify: (msg: string) => void }> 
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
           Refresh
         </button>
+        {filtered.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setConfirmClearAll(true)}
+            className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#fecaca] bg-[#fff1f2] px-3.5 py-2 text-xs font-bold text-[#be123c] hover:bg-[#ffe4e6]"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Clear Shown ({filtered.length})
+          </button>
+        )}
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-[#e6ecf2]">
-        <table className="w-full min-w-[780px] text-left text-xs">
+        <table className="w-full min-w-[820px] text-left text-xs">
           <thead className="bg-[#f4f7fb] font-bold uppercase tracking-wide text-[#5b697a]">
             <tr>
               <th className="px-3.5 py-3">User Name</th>
@@ -1791,6 +1840,7 @@ export const ActivityLogsSection: React.FC<{ onNotify: (msg: string) => void }> 
               <th className="px-3.5 py-3">Previous Value</th>
               <th className="px-3.5 py-3">Updated Value</th>
               <th className="px-3.5 py-3">Date & Time</th>
+              <th className="px-3.5 py-3 text-right">Delete</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#edf2f7]">
@@ -1811,11 +1861,23 @@ export const ActivityLogsSection: React.FC<{ onNotify: (msg: string) => void }> 
                 <td className="px-3.5 py-2.5 whitespace-nowrap text-[#475569]">
                   {formatFirestoreDate(l.timestamp)}
                 </td>
+                <td className="px-3.5 py-2.5 text-right">
+                  <button
+                    type="button"
+                    disabled={deletingId === l.id}
+                    onClick={() => setConfirmDeleteLog(l)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#fecaca] bg-[#fff1f2] px-2.5 py-1 text-[11px] font-bold text-[#be123c] hover:bg-[#ffe4e6] disabled:opacity-50"
+                    title="Delete log entry"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    Delete
+                  </button>
+                </td>
               </tr>
             ))}
             {filtered.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-4 py-10 text-center text-[#64748b]">
+                <td colSpan={7} className="px-4 py-10 text-center text-[#64748b]">
                   {loading ? 'Loading activity logs…' : 'No activity logs recorded yet.'}
                 </td>
               </tr>
@@ -1823,6 +1885,82 @@ export const ActivityLogsSection: React.FC<{ onNotify: (msg: string) => void }> 
           </tbody>
         </table>
       </div>
+
+      {/* Confirm Single Log Delete Modal */}
+      {confirmDeleteLog && (
+        <div
+          className="fixed inset-0 z-[100000] flex items-center justify-center bg-[#0b131f]/50 p-4 backdrop-blur-sm"
+          onClick={() => !deletingId && setConfirmDeleteLog(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-base font-extrabold text-[#111c2b]">Delete Activity Log?</h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-[#64748b]">
+              Remove <span className="font-bold text-[#1e293b]">{confirmDeleteLog.action}</span>{' '}
+              for <span className="font-bold text-[#1e293b]">{confirmDeleteLog.productName}</span>?
+              This cannot be undone.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={Boolean(deletingId)}
+                onClick={() => setConfirmDeleteLog(null)}
+                className="rounded-xl border border-[#d6dfe9] bg-white px-4 py-2 text-xs font-bold text-[#334155] hover:bg-[#f8fafc]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(deletingId)}
+                onClick={handleConfirmDelete}
+                className="rounded-xl bg-[#be123c] px-4 py-2 text-xs font-bold text-white hover:bg-[#9f1239] disabled:opacity-60"
+              >
+                {deletingId ? 'Deleting…' : 'Yes, Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Clear All Modal */}
+      {confirmClearAll && (
+        <div
+          className="fixed inset-0 z-[100000] flex items-center justify-center bg-[#0b131f]/50 p-4 backdrop-blur-sm"
+          onClick={() => !clearingAll && setConfirmClearAll(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-base font-extrabold text-[#111c2b]">
+              Delete {filtered.length} Activity Logs?
+            </h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-[#64748b]">
+              All currently shown activity log entries will be permanently deleted from Firestore.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={clearingAll}
+                onClick={() => setConfirmClearAll(false)}
+                className="rounded-xl border border-[#d6dfe9] bg-white px-4 py-2 text-xs font-bold text-[#334155] hover:bg-[#f8fafc]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={clearingAll}
+                onClick={handleConfirmClearAll}
+                className="rounded-xl bg-[#be123c] px-4 py-2 text-xs font-bold text-white hover:bg-[#9f1239] disabled:opacity-60"
+              >
+                {clearingAll ? 'Deleting…' : 'Yes, Clear All'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

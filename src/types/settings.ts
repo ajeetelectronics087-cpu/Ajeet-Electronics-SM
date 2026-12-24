@@ -10,6 +10,7 @@ export type SettingsSectionId =
   | 'backup'
   | 'security'
   | 'logs'
+  | 'theme'
   | 'general';
 
 export const CORE_PROTECTED_CATEGORIES = [

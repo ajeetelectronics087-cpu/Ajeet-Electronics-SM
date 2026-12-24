@@ -643,6 +643,33 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["productLabel", "category", "qty", "reason", "status", "branch", "reportedBy", "reportedByUid", "createdAt", "updatedAt"]
+    },
+    "Quotation": {
+      "title": "Quotation",
+      "description": "Saved solar GST quotation with customer details, line items, and totals.",
+      "type": "object",
+      "properties": {
+        "quoteNo": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "quoteDate": { "type": "string", "maxLength": 20 },
+        "validUntil": { "type": "string", "maxLength": 20 },
+        "branch": { "type": "string", "enum": ["gursahaiganj", "kanpur"] },
+        "party": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "gstin": { "type": "string", "maxLength": 40 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 400 },
+        "notes": { "type": "string", "maxLength": 1200 },
+        "bank": { "type": "string", "maxLength": 1000 },
+        "gstMode": { "type": "string", "enum": ["excl", "incl"] },
+        "rows": { "type": "array" },
+        "subTotal": { "type": "number" },
+        "taxTotal": { "type": "number" },
+        "grandTotal": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 120 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["quoteNo", "branch", "party", "rows", "grandTotal", "updatedByUid", "updatedAt"]
     }
   },
   "firestore": {
@@ -701,6 +728,10 @@
     "/damagedStock/{itemId}": {
       "schema": { "$ref": "#/entities/DamagedStock" },
       "description": "Damaged stock and warranty tracking records."
+    },
+    "/quotations/{quoteId}": {
+      "schema": { "$ref": "#/entities/Quotation" },
+      "description": "Saved solar GST quotations with edit and delete support."
     }
   }
 }

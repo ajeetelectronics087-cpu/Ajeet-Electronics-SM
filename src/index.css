@@ -817,8 +817,125 @@
   }
 }
 
+/* =========================================================================
+   Dark Mode Theme (applied via html.ae-theme-dark from Settings -> Theme)
+   Light Mode remains 100% unchanged when the class is absent.
+   ========================================================================= */
+html.ae-theme-dark,
+html.ae-theme-dark body {
+  background-color: #0b1220 !important;
+  color: #e2e8f0 !important;
+  color-scheme: dark;
+}
+
+html.ae-theme-dark .ae-app-shell,
+html.ae-theme-dark main {
+  background-color: #0b1220 !important;
+  color: #e2e8f0;
+}
+
+html.ae-theme-dark header {
+  background-color: #0f1a2c !important;
+  border-color: #1e2f48 !important;
+}
+
+html.ae-theme-dark .bg-white:not(.ae-quote-paper):not(.ae-quote-paper *) {
+  background-color: #131f33 !important;
+}
+
+html.ae-theme-dark .bg-\[\#f8fafc\]:not(.ae-quote-paper *),
+html.ae-theme-dark .bg-\[\#f7f9fc\]:not(.ae-quote-paper *),
+html.ae-theme-dark .bg-\[\#f6f8fb\]:not(.ae-quote-paper *),
+html.ae-theme-dark .bg-\[\#f5f7fa\]:not(.ae-quote-paper *),
+html.ae-theme-dark .bg-\[\#f4f7fb\]:not(.ae-quote-paper *),
+html.ae-theme-dark .bg-\[\#f1f5f9\]:not(.ae-quote-paper *),
+html.ae-theme-dark .bg-\[\#f9fbfd\]:not(.ae-quote-paper *),
+html.ae-theme-dark .bg-\[\#eef2fa\]:not(.ae-quote-paper *),
+html.ae-theme-dark .bg-\[\#eef2f7\]:not(.ae-quote-paper *) {
+  background-color: #0f1a2c !important;
+}
+
+html.ae-theme-dark .border-\[\#e9eef4\],
+html.ae-theme-dark .border-\[\#e6ecf2\],
+html.ae-theme-dark .border-\[\#e2e8f0\],
+html.ae-theme-dark .border-\[\#dfe5ed\],
+html.ae-theme-dark .border-\[\#d8e1ec\],
+html.ae-theme-dark .border-\[\#d6dfe9\],
+html.ae-theme-dark .border-\[\#dce3eb\],
+html.ae-theme-dark .border-\[\#edf2f7\],
+html.ae-theme-dark .divide-\[\#edf2f7\] > :not(:first-child) {
+  border-color: #243550 !important;
+}
+
+html.ae-theme-dark .text-\[\#111c2b\],
+html.ae-theme-dark .text-\[\#111a26\],
+html.ae-theme-dark .text-\[\#182738\],
+html.ae-theme-dark .text-\[\#1b3044\],
+html.ae-theme-dark .text-\[\#1e293b\],
+html.ae-theme-dark .text-\[\#0f172a\],
+html.ae-theme-dark .text-\[\#223348\],
+html.ae-theme-dark .text-\[\#29384b\] {
+  color: #f1f5f9 !important;
+}
+
+html.ae-theme-dark .text-\[\#334155\],
+html.ae-theme-dark .text-\[\#475569\],
+html.ae-theme-dark .text-\[\#5b697a\],
+html.ae-theme-dark .text-\[\#536275\] {
+  color: #cbd5e1 !important;
+}
+
+html.ae-theme-dark .text-\[\#64748b\],
+html.ae-theme-dark .text-\[\#718096\],
+html.ae-theme-dark .text-\[\#94a3b8\] {
+  color: #94a3b8 !important;
+}
+
+html.ae-theme-dark input:not(.ae-quote-paper *),
+html.ae-theme-dark select:not(.ae-quote-paper *),
+html.ae-theme-dark textarea:not(.ae-quote-paper *) {
+  background-color: #0d1626 !important;
+  color: #f1f5f9 !important;
+  border-color: #2a3e5e !important;
+}
+
+html.ae-theme-dark input::placeholder,
+html.ae-theme-dark textarea::placeholder {
+  color: #64748b !important;
+}
+
+html.ae-theme-dark tbody tr:hover:not(.ae-quote-paper *) {
+  background-color: #18263d !important;
+}
+
+html.ae-theme-dark .bg-\[\#eef5ff\] {
+  background-color: #102542 !important;
+  border-color: #1e4273 !important;
+  color: #93c5fd !important;
+}
+
+html.ae-theme-dark .bg-\[\#fff1f2\] {
+  background-color: #3a1420 !important;
+  border-color: #6b1d33 !important;
+  color: #fda4af !important;
+}
+
+html.ae-theme-dark .ae-quote-paper {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+}
+
+html.ae-theme-dark .ae-quote-paper * {
+  color-scheme: light;
+}
+
 @media print {
   .no-print {
     display: none !important;
+  }
+  html.ae-theme-dark,
+  html.ae-theme-dark body {
+    background: #ffffff !important;
+    color: #0f172a !important;
   }
 }

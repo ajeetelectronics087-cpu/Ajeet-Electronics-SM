@@ -224,8 +224,22 @@ export default function App() {
   });
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [branchMenuOpen, setBranchMenuOpen] = useState(false);
+  const [branchSwitchConfirmOpen, setBranchSwitchConfirmOpen] = useState(false);
   const [splashVisible, setSplashVisible] = useState(false);
   const playedIntroUidRef = useRef<string | null>(null);
+  const authHistoryGuardedRef = useRef(false);
+  const reloginCheckDoneRef = useRef(false);
+
+  // Hydrate saved Light / Dark Theme on mount
+  useEffect(() => {
+    try {
+      const savedTheme = window.localStorage.getItem('ae_theme_mode');
+      document.documentElement.classList.toggle('ae-theme-dark', savedTheme === 'dark');
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
 
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -1200,14 +1214,115 @@ export default function App() {
 
   const handleSignOut = async () => {
     const sid = getOrCreateLocalSessionId();
+    try {
+      window.localStorage.removeItem('ae_must_relogin');
+    } catch {
+      // Ignore storage errors
+    }
+    authHistoryGuardedRef.current = false;
     await removeActiveSession(sid);
     recordedLoginSessionRef.current = null;
     await signOut(auth);
     setIsEmailVerified(false);
     setActivePage('dashboard');
     setPageTrail([]);
+    setBranchSwitchConfirmOpen(false);
+    setBranchMenuOpen(false);
     setSplashVisible(false);
   };
+
+  const signOutRef = useRef(handleSignOut);
+  signOutRef.current = handleSignOut;
+
+  // Enforce fresh login if user closed/cut the tab or navigated away earlier without logging out
+  useEffect(() => {
+    if (reloginCheckDoneRef.current) return;
+    reloginCheckDoneRef.current = true;
+    try {
+      if (window.localStorage.getItem('ae_must_relogin') === '1') {
+        window.localStorage.removeItem('ae_must_relogin');
+        void signOut(auth);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  // Auto-logout on inactivity (2 minutes), tab close/cut (pagehide), and browser Back button (popstate)
+  useEffect(() => {
+    const isLoggedIn = Boolean(firebaseUser && isApprovedMember);
+    if (!isLoggedIn) {
+      authHistoryGuardedRef.current = false;
+      return;
+    }
+
+    const INACTIVITY_LIMIT_MS = 2 * 60 * 1000; // 2 minutes
+    let idleTimer: number | null = null;
+    let lastReset = 0;
+
+    const resetIdleTimer = () => {
+      const now = Date.now();
+      if (now - lastReset < 1000) return;
+      lastReset = now;
+      if (idleTimer !== null) window.clearTimeout(idleTimer);
+      idleTimer = window.setTimeout(() => {
+        notify('Logged out automatically due to inactivity.');
+        void signOutRef.current();
+      }, INACTIVITY_LIMIT_MS);
+    };
+
+    const activityEvents: (keyof WindowEventMap)[] = [
+      'mousemove',
+      'mousedown',
+      'keydown',
+      'touchstart',
+      'scroll',
+      'click',
+    ];
+    activityEvents.forEach((evt) =>
+      window.addEventListener(evt, resetIdleTimer, { passive: true })
+    );
+    resetIdleTimer();
+
+    // Mark session as requiring re-login on page hide (tab close / cut / navigate away), except manual Refresh
+    const handlePageHide = () => {
+      try {
+        if (window.sessionStorage.getItem('ae_manual_reload') === '1') {
+          window.sessionStorage.removeItem('ae_manual_reload');
+          return;
+        }
+        window.localStorage.setItem('ae_must_relogin', '1');
+      } catch {
+        // Ignore storage errors
+      }
+    };
+    window.addEventListener('pagehide', handlePageHide);
+
+    // Push a history guard so pressing browser/phone Back logs out instead of leaving session active
+    if (!authHistoryGuardedRef.current) {
+      try {
+        window.history.pushState({ aeAuthGuard: true }, '', window.location.href);
+        authHistoryGuardedRef.current = true;
+      } catch {
+        // Ignore history API issues
+      }
+    }
+
+    const handlePopState = (ev: PopStateEvent) => {
+      if (!ev.state?.aeAuthGuard) {
+        notify('Logged out automatically. Please log in again.');
+        void signOutRef.current();
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+
+    return () => {
+      if (idleTimer !== null) window.clearTimeout(idleTimer);
+      activityEvents.forEach((evt) => window.removeEventListener(evt, resetIdleTimer));
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, [firebaseUser, isApprovedMember, notify]);
 
   const handleSubmitStaffRequest = async (name: string, mobile: string) => {
     if (!firebaseUser || !firebaseUser.email) return;
@@ -3386,7 +3501,7 @@ export default function App() {
           onNotify={notify}
         />
       ) : (
-        <div className="ae-shell-enter min-h-screen bg-[#f7f9fc] text-[#202938]">
+        <div className="ae-app-shell ae-shell-enter min-h-screen bg-[#f7f9fc] text-[#202938]">
           {/* Sidebar Backdrop */}
           <div
             aria-hidden={!sidebarOpen}
@@ -3402,58 +3517,6 @@ export default function App() {
               sidebarOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
             }`}
           >
-            <div className="flex items-center justify-between gap-2 px-3 pb-4 text-lg font-extrabold leading-tight">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <img
-                  src={company.logoDataUrl || '/assets/logo.png'}
-                  alt="Ajeet Electronics logo"
-                  className="h-[42px] w-[42px] shrink-0 rounded-lg bg-white object-contain p-0.5"
-                />
-                <span>Ajeet Electronics SM</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSidebarOpen(false)}
-                aria-label="Close menu"
-                className="rounded-lg p-1.5 text-sm font-bold text-[#94a3b8] hover:bg-[#233347] hover:text-white"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="mb-4 px-1">
-              <div className="space-y-2 rounded-xl border border-[#2a3c53] bg-[#0b131f] px-3 py-2.5">
-                <div>
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#8292a5]">
-                    Active Branch
-                  </div>
-                  <div className="mt-0.5 flex items-center justify-between gap-2">
-                    <span className="text-sm font-extrabold text-[#38bdf8]">
-                      {getBranchShortLabel(selectedBranch)}
-                    </span>
-                    <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nextBranch: BranchId =
-                      selectedBranch === 'gursahaiganj' ? 'kanpur' : 'gursahaiganj';
-                    setSelectedBranch(nextBranch);
-                    setSidebarOpen(false);
-                    handleSignOut();
-                  }}
-                  className="w-full rounded-lg border border-[#24364d] bg-[#142235] px-2.5 py-2 text-[11px] font-bold text-[#93c5fd] transition hover:border-[#38bdf8] hover:bg-[#1b2e47] hover:text-white"
-                >
-                  ⇄ Switch to {selectedBranch === 'gursahaiganj' ? 'Kanpur' : 'Gursahaiganj'}
-                </button>
-                <div className="text-[10px] text-[#7c8fa6]">
-                  Password login required to switch branch
-                </div>
-              </div>
-            </div>
-
             {activePage !== 'dashboard' && (
               <button
                 type="button"
@@ -3508,12 +3571,15 @@ export default function App() {
 
           {/* Main Content */}
           <main className="mx-auto w-full max-w-[1600px] overflow-x-hidden px-3 py-3.5 sm:p-6">
-            <header className="mb-4 border-b border-[#e9eef4] pb-3 sm:mb-5 sm:pb-4">
+            <header className="relative z-20 mb-4 border-b border-[#e9eef4] pb-3 sm:mb-5 sm:pb-4">
               <div className="flex items-center justify-between gap-2.5">
                 <div className="flex min-w-0 items-center gap-2 sm:gap-3">
                   <button
                     type="button"
-                    onClick={() => setSidebarOpen((v) => !v)}
+                    onClick={() => {
+                      setBranchMenuOpen(false);
+                      setSidebarOpen((v) => !v);
+                    }}
                     className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#111c2b] text-base font-bold text-white shadow-sm hover:bg-[#1e3148]"
                     aria-label="Open menu"
                   >
@@ -3530,57 +3596,45 @@ export default function App() {
                       ←
                     </button>
                   )}
-                  <h1 className="m-0 truncate text-[19px] font-extrabold tracking-tight text-[#202938] sm:text-[27px]">
-                    {pageTitleMap[activePage]}
-                  </h1>
+
+                  {/* Clickable Active Branch Switcher (label-only: Gursahaiganj / Kanpur) */}
+                  <div className="relative min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBranchMenuOpen(false);
+                        setBranchSwitchConfirmOpen(true);
+                      }}
+                      aria-haspopup="dialog"
+                      className="inline-flex h-10 max-w-full items-center gap-2 rounded-[10px] border border-[#cfe0f7] bg-[#eef5ff] px-3 text-left text-[13px] font-extrabold text-[#1e3a8a] shadow-2xs transition hover:border-[#93c5fd] hover:bg-[#e1eeff] sm:px-3.5 sm:text-sm"
+                    >
+                      <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
+                      <span className="truncate">{getBranchShortLabel(selectedBranch)}</span>
+                      <span className="shrink-0 text-[11px] text-[#3b82f6]" aria-hidden="true">
+                        ▾
+                      </span>
+                    </button>
+                  </div>
+
+                  {activePage !== 'dashboard' && (
+                    <span className="hidden truncate border-l border-slate-200 pl-3 text-lg font-extrabold tracking-tight text-[#202938] md:inline lg:text-[22px]">
+                      {pageTitleMap[activePage]}
+                    </span>
+                  )}
                 </div>
 
-                <div className="flex shrink-0 items-center gap-2 text-[#5e6b7b] sm:gap-2.5">
-                  <span className="hidden items-center gap-1.5 whitespace-nowrap rounded-[11px] border border-[#cfe0f7] bg-[#eef5ff] px-3 py-1.5 text-xs font-extrabold text-[#1e3a8a] md:inline-flex">
-                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                    {getBranchShortLabel(selectedBranch)}
-                  </span>
-
+                <div className="flex shrink-0 items-center gap-2 text-[#5e6b7b] sm:gap-3">
                   <span className="hidden text-sm font-medium lg:inline">
                     👤 {userProfile?.name || userProfile?.email} ({userProfile?.role})
                   </span>
-                  <div className="hidden md:flex">
-                    <PWAInstallButton variant="header" onNotify={notify} />
-                  </div>
                   <button
                     type="button"
                     onClick={handleSignOut}
-                    className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-[10px] border border-rose-200 bg-rose-50 px-2.5 text-xs font-bold text-rose-700 hover:bg-rose-100 sm:h-auto sm:gap-1.5 sm:px-3 sm:py-2"
+                    className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-rose-200 bg-rose-50 px-3 text-xs font-bold text-rose-700 hover:bg-rose-100 sm:px-3.5 sm:text-sm"
                   >
                     <span>↗</span>
                     <span>Logout</span>
                   </button>
-                  <img
-                    src={company.logoDataUrl || '/assets/logo.png'}
-                    alt="Ajeet Electronics logo"
-                    title="Play solar intro"
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => setSplashVisible(true)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        setSplashVisible(true);
-                      }
-                    }}
-                    className="h-9 w-9 shrink-0 cursor-pointer rounded-[9px] bg-white p-0.5 object-contain shadow-sm ring-1 ring-slate-200/80 transition active:scale-95 sm:h-[42px] sm:w-[42px]"
-                  />
-                </div>
-              </div>
-
-              {/* Mobile Secondary Action Strip (Branch + Install App) */}
-              <div className="mt-2.5 flex items-center justify-between gap-2 md:hidden">
-                <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-[#cfe0f7] bg-[#eef5ff] px-2.5 py-1.5 text-[11.5px] font-extrabold text-[#1e3a8a]">
-                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                  {getBranchShortLabel(selectedBranch)}
-                </span>
-                <div className="flex items-center gap-2">
-                  <PWAInstallButton variant="header" onNotify={notify} />
                 </div>
               </div>
             </header>
@@ -3871,6 +3925,63 @@ export default function App() {
       )}
 
       <WelcomeSplash visible={splashVisible} onComplete={() => setSplashVisible(false)} />
+      {branchSwitchConfirmOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="branch-switch-title"
+          className="fixed inset-0 z-[100000] flex items-center justify-center bg-[#0b131f]/45 p-4 backdrop-blur-md"
+          onClick={() => setBranchSwitchConfirmOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border border-[#dce4f0] bg-white p-6 text-center shadow-[0_24px_60px_rgba(11,19,31,0.28)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mx-auto mb-3.5 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#eef5ff] text-xl font-black text-[#1d4ed8]">
+              ⇄
+            </div>
+            <h3
+              id="branch-switch-title"
+              className="m-0 text-base font-extrabold text-[#111c2b] sm:text-lg"
+            >
+              Are you sure you want to switch to another branch?
+            </h3>
+            <p className="mt-2 text-xs font-medium text-[#64748b]">
+              Switching from{' '}
+              <span className="font-bold text-[#1e293b]">
+                {getBranchShortLabel(selectedBranch)}
+              </span>{' '}
+              to{' '}
+              <span className="font-bold text-[#1e3a8a]">
+                {selectedBranch === 'gursahaiganj' ? 'Kanpur' : 'Gursahaiganj'}
+              </span>
+            </p>
+            <div className="mt-5 grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  const nextBranch: BranchId =
+                    selectedBranch === 'gursahaiganj' ? 'kanpur' : 'gursahaiganj';
+                  setBranchSwitchConfirmOpen(false);
+                  setSelectedBranch(nextBranch);
+                  bumpDataVersion();
+                  notify(`Switched to ${getBranchShortLabel(nextBranch)}`);
+                }}
+                className="rounded-xl bg-[#0f2444] py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#1a3866]"
+              >
+                Yes
+              </button>
+              <button
+                type="button"
+                onClick={() => setBranchSwitchConfirmOpen(false)}
+                className="rounded-xl border border-[#d6dfe9] bg-white py-2.5 text-sm font-bold text-[#334155] transition hover:bg-[#f8fafc]"
+              >
+                No
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <ConfirmModal state={confirmState} onClose={() => setConfirmState(null)} />
       <InfoModal state={infoModal} onClose={() => setInfoModal(null)} />
       <EditProductModal

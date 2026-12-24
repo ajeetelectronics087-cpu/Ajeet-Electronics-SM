@@ -1,14 +1,37 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { jsPDF } from 'jspdf';
 import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+} from 'firebase/firestore';
+import {
   Calculator,
   Check,
   ChevronDown,
   ChevronUp,
   Delete,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Save,
   Sparkles,
+  Trash2,
   X,
 } from 'lucide-react';
+import {
+  OperationType,
+  auth,
+  db,
+  formatFirestoreWriteError,
+  handleFirestoreError,
+} from '../firebase';
 import {
   BANK_DETAILS,
   BRANCHES,
@@ -16,7 +39,10 @@ import {
   CompanyProfile,
   DEFAULT_COMPANY_PROFILE,
   INDIA_STATES_UT,
+  clampStr,
   getBranchLabel,
+  getBranchShortLabel,
+  makeSafeDocId,
   numberToWordsINR,
   todayISO,
 } from '../types/inventory';
@@ -29,6 +55,27 @@ interface QuoteLine {
   rate: number;
   discountPct: number;
   gst: number;
+}
+
+interface SavedQuotation {
+  id: string;
+  quoteNo: string;
+  quoteType: 'Customer' | 'Vendor';
+  quoteDate: string;
+  branch: BranchId;
+  party: string;
+  phone: string;
+  address: string;
+  gstin: string;
+  place: string;
+  rows: QuoteLine[];
+  subTotal: number;
+  taxTotal: number;
+  grandTotal: number;
+  updatedBy?: string;
+  updatedByUid: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
 }
 
 const QUOTE_UNITS = ['NOS', 'PCS', 'SET', 'KWP', 'MTR', 'BOX', 'KG'];
@@ -194,6 +241,59 @@ export const QuotationPage: React.FC<{
   const pulseTimerRef = useRef<number | null>(null);
 
   const [previewOpen, setPreviewOpen] = useState(false);
+
+  // Saved quotations & auto-save state
+  const [editingQuoteId, setEditingQuoteId] = useState<string | null>(null);
+  const [savedQuotes, setSavedQuotes] = useState<SavedQuotation[]>([]);
+  const [loadingQuotes, setLoadingQuotes] = useState(false);
+  const [savingQuote, setSavingQuote] = useState(false);
+  const [confirmDeleteQuote, setConfirmDeleteQuote] = useState<SavedQuotation | null>(null);
+  const [deletingQuoteId, setDeletingQuoteId] = useState<string | null>(null);
+
+  const loadSavedQuotes = useCallback(async () => {
+    if (!isAdmin) return;
+    setLoadingQuotes(true);
+    try {
+      const q = query(collection(db, 'quotations'), orderBy('updatedAt', 'desc'), limit(100));
+      const snap = await getDocs(q);
+      const list: SavedQuotation[] = snap.docs.map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        return {
+          id: d.id,
+          quoteNo: String(data.quoteNo || 'AJE/QUO/001'),
+          quoteType: data.quoteType === 'Vendor' ? 'Vendor' : 'Customer',
+          quoteDate: String(data.quoteDate || todayISO()),
+          branch: data.branch === 'kanpur' ? 'kanpur' : 'gursahaiganj',
+          party: String(data.party || ''),
+          phone: String(data.phone || ''),
+          address: String(data.address || ''),
+          gstin: String(data.gstin || ''),
+          place: String(data.place || ''),
+          rows: Array.isArray(data.rows) ? (data.rows as QuoteLine[]) : [],
+          subTotal: Number(data.subTotal) || 0,
+          taxTotal: Number(data.taxTotal) || 0,
+          grandTotal: Number(data.grandTotal) || 0,
+          updatedBy: String(data.updatedBy || ''),
+          updatedByUid: String(data.updatedByUid || ''),
+          createdAt: data.createdAt,
+          updatedAt: data.updatedAt,
+        };
+      });
+      setSavedQuotes(list);
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.LIST, 'quotations');
+      } catch (wrapped) {
+        console.warn('Could not load quotations:', wrapped);
+      }
+    } finally {
+      setLoadingQuotes(false);
+    }
+  }, [isAdmin]);
+
+  useEffect(() => {
+    void loadSavedQuotes();
+  }, [loadSavedQuotes]);
 
   const computedRows = rows.map((r) => {
     const discPct = Math.max(0, Math.min(100, Number(r.discountPct) || 0));
@@ -397,8 +497,123 @@ export const QuotationPage: React.FC<{
     return true;
   };
 
+  const persistQuotation = async (opts?: { silent?: boolean }): Promise<string | null> => {
+    const uid = auth.currentUser?.uid;
+    if (!isAdmin || !uid) return null;
+    if (!party.trim() || validRows.length === 0) return null;
+
+    setSavingQuote(true);
+    const id = editingQuoteId || makeSafeDocId('quo');
+    const cleanRows: QuoteLine[] = validRows.slice(0, 100).map((r, i) => ({
+      id: i + 1,
+      desc: clampStr(r.desc, 220),
+      qty: Math.max(0, Number(r.qty) || 0),
+      unit: clampStr(r.unit || 'NOS', 20),
+      rate: Math.max(0, Number(r.rate) || 0),
+      discountPct: Math.max(0, Math.min(100, Number(r.discountPct) || 0)),
+      gst: Math.max(0, Math.min(100, Number(r.gst) || 0)),
+    }));
+    const payload = {
+      quoteNo: clampStr(quoteNo, 64) || 'AJE/QUO/001',
+      quoteType,
+      quoteDate: clampStr(quoteDate, 20),
+      branch,
+      party: clampStr(party, 200),
+      phone: clampStr(mobile, 40),
+      address: clampStr(address, 400),
+      gstin: clampStr(gstin, 40),
+      place: clampStr(place, 80),
+      rows: cleanRows,
+      subTotal: Math.max(0, Number(baseSum.toFixed(2))),
+      taxTotal: Math.max(0, Number(taxSum.toFixed(2))),
+      grandTotal: Math.max(0, Number(grandTotal.toFixed(2))),
+      updatedBy: clampStr(auth.currentUser?.displayName || auth.currentUser?.email || 'Admin', 120),
+      updatedByUid: uid,
+      updatedAt: serverTimestamp(),
+      ...(editingQuoteId ? {} : { createdAt: serverTimestamp() }),
+    };
+
+    try {
+      await setDoc(doc(db, 'quotations', id), payload, { merge: true });
+      setEditingQuoteId(id);
+      if (!opts?.silent) {
+        onNotify(editingQuoteId ? 'Quotation updated.' : 'Quotation saved.');
+      }
+      void loadSavedQuotes();
+      return id;
+    } catch (err) {
+      onNotify(formatFirestoreWriteError(err));
+      return null;
+    } finally {
+      setSavingQuote(false);
+    }
+  };
+
+  const handleLoadQuoteForEdit = (q: SavedQuotation) => {
+    setEditingQuoteId(q.id);
+    setBranch(q.branch);
+    setQuoteType(q.quoteType);
+    setQuoteNumber(q.quoteNo);
+    setQuoteDate(q.quoteDate || todayISO());
+    setParty(q.party);
+    setMobile(q.phone);
+    setAddress(q.address);
+    setGstin(q.gstin);
+    setPlace(q.place);
+    const loadedRows =
+      q.rows.length > 0
+        ? q.rows.map((r, i) => ({
+            id: i + 1,
+            desc: String(r.desc || ''),
+            qty: Number(r.qty) || 1,
+            unit: String(r.unit || 'NOS'),
+            rate: Number(r.rate) || 0,
+            discountPct: Number(r.discountPct) || 0,
+            gst: Number(r.gst) || 0,
+          }))
+        : [{ id: 1, desc: '', qty: 1, unit: 'NOS', rate: 0, discountPct: 0, gst: 18 }];
+    setRows(loadedRows);
+    setActiveRowId(1);
+    onNotify(`Loaded ${q.quoteNo} for editing.`);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleResetNewQuote = () => {
+    setEditingQuoteId(null);
+    setQuoteNumber('');
+    setQuoteDate(todayISO());
+    setParty('');
+    setMobile('');
+    setAddress('');
+    setGstin('');
+    setPlace('');
+    setRows([{ id: 1, desc: '', qty: 1, unit: 'NOS', rate: 0, discountPct: 0, gst: 18 }]);
+    setActiveRowId(1);
+    onNotify('Ready for a new quotation.');
+  };
+
+  const handleConfirmDeleteQuote = async () => {
+    if (!confirmDeleteQuote) return;
+    const target = confirmDeleteQuote;
+    setDeletingQuoteId(target.id);
+    try {
+      await deleteDoc(doc(db, 'quotations', target.id));
+      setSavedQuotes((prev) => prev.filter((item) => item.id !== target.id));
+      if (editingQuoteId === target.id) {
+        setEditingQuoteId(null);
+      }
+      setConfirmDeleteQuote(null);
+      onNotify(`Deleted quotation ${target.quoteNo}.`);
+    } catch (err) {
+      onNotify(formatFirestoreWriteError(err));
+    } finally {
+      setDeletingQuoteId(null);
+    }
+  };
+
   const handleDownloadPDF = async () => {
     if (!validateQuote()) return;
+    void persistQuotation({ silent: true });
     try {
       const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
       const left = 10;
@@ -453,20 +668,12 @@ export const QuotationPage: React.FC<{
       pdf.setFontSize(9.5);
       pdf.text(`Name: ${party.trim()}`, left + 3, y + 11, { maxWidth: 88 });
       pdf.text(`Mob: ${mobile || '—'}`, left + 3, y + 16.5);
-      pdf.text(`GSTIN: ${gstin || '—'}`, left + 3, y + 21.8);
+      if (gstin.trim()) {
+        pdf.text(`GSTIN: ${gstin.trim()}`, left + 3, y + 21.8);
+      }
       pdf.text(address || '—', left + width / 2 + 3, y + 11, { maxWidth: 88 });
       pdf.text(`Place of Supply: ${place || '—'}`, left + width / 2 + 3, y + 21.8);
       y += 24;
-
-      // Scheme Bar & Title
-      pdf.rect(left, y, width, 7.5, 'S');
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(10.5);
-      pdf.setTextColor(15, 23, 42);
-      pdf.text('PM SURYA GHAR MUFT BIJLI YOJNA SOLAR ROOFTOP', left + width / 2, y + 5.2, {
-        align: 'center',
-      });
-      y += 7.5;
 
       // QUOTATION banner (single filled rect, then stroke & dark readable text)
       pdf.setFillColor(203, 213, 225);
@@ -720,10 +927,13 @@ export const QuotationPage: React.FC<{
           />
         </div>
         <div>
-          <label className="mb-1.5 block text-[13px] font-bold text-[#475569]">GSTIN</label>
+          <label className="mb-1.5 block text-[13px] font-bold text-[#475569]">
+            GSTIN <span className="font-normal text-[#94a3b8]">(Optional)</span>
+          </label>
           <input
             value={gstin}
             onChange={(e) => setGstin(e.target.value.toUpperCase())}
+            placeholder="Optional"
             className="w-full rounded-[11px] border border-[#dfe5ed] px-3 py-2.5 text-sm"
           />
         </div>
@@ -1157,20 +1367,169 @@ export const QuotationPage: React.FC<{
         <button
           type="button"
           onClick={handleDownloadPDF}
-          className="rounded-[10px] bg-[#347ee8] px-4 py-2.5 text-sm font-bold text-white shadow hover:bg-[#276ad1]"
+          disabled={savingQuote}
+          className="rounded-[10px] bg-[#347ee8] px-4 py-2.5 text-sm font-bold text-white shadow hover:bg-[#276ad1] disabled:opacity-60"
         >
           Download Quotation PDF
         </button>
         <button
           type="button"
           onClick={() => {
-            if (validateQuote()) setPreviewOpen(true);
+            if (validateQuote()) {
+              void persistQuotation({ silent: true });
+              setPreviewOpen(true);
+            }
           }}
           className="rounded-[10px] bg-[#e9eef7] px-4 py-2.5 text-sm font-bold text-[#26364b] hover:bg-[#dce4f2]"
         >
           Print Preview
         </button>
+        <button
+          type="button"
+          disabled={savingQuote}
+          onClick={() => {
+            if (validateQuote()) {
+              void persistQuotation();
+            }
+          }}
+          className="inline-flex items-center gap-1.5 rounded-[10px] bg-[#16a34a] px-4 py-2.5 text-sm font-bold text-white shadow hover:bg-[#15803d] disabled:opacity-60"
+        >
+          <Save className="h-4 w-4" />
+          {savingQuote ? 'Saving…' : editingQuoteId ? 'Update Quotation' : 'Save Quotation'}
+        </button>
+        {editingQuoteId && (
+          <button
+            type="button"
+            onClick={handleResetNewQuote}
+            className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#d6dfe9] bg-white px-4 py-2.5 text-sm font-bold text-[#334155] hover:bg-[#f8fafc]"
+          >
+            <Plus className="h-4 w-4" />
+            New Quotation
+          </button>
+        )}
       </div>
+
+      {/* Saved Quotations List */}
+      <div className="mt-6 rounded-2xl border border-[#e6ecf2] bg-[#f8fafc] p-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="m-0 text-base font-extrabold text-[#111c2b]">Saved Quotations</h3>
+            <p className="m-0 text-xs text-[#64748b]">
+              Quotations auto-save when you preview, download PDF, or click Save.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadSavedQuotes()}
+            disabled={loadingQuotes}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#d6dfe9] bg-white px-3 py-1.5 text-xs font-bold text-[#334155] hover:bg-[#f1f5f9]"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loadingQuotes ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
+
+        <div className="overflow-x-auto rounded-xl border border-[#e6ecf2] bg-white">
+          <table className="w-full min-w-[680px] text-left text-xs">
+            <thead className="bg-[#f4f7fb] font-bold uppercase tracking-wide text-[#5b697a]">
+              <tr>
+                <th className="px-3.5 py-2.5">Quote #</th>
+                <th className="px-3.5 py-2.5">Date</th>
+                <th className="px-3.5 py-2.5">Customer / Vendor</th>
+                <th className="px-3.5 py-2.5">Branch</th>
+                <th className="px-3.5 py-2.5 text-right">Total</th>
+                <th className="px-3.5 py-2.5 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#edf2f7]">
+              {savedQuotes.map((q) => (
+                <tr
+                  key={q.id}
+                  className={`hover:bg-[#f9fbfd] ${editingQuoteId === q.id ? 'bg-[#eef5ff]' : ''}`}
+                >
+                  <td className="px-3.5 py-2.5 font-extrabold text-[#111c2b]">{q.quoteNo}</td>
+                  <td className="px-3.5 py-2.5 whitespace-nowrap text-[#475569]">
+                    {q.quoteDate.includes('-') ? q.quoteDate.split('-').reverse().join('/') : q.quoteDate}
+                  </td>
+                  <td className="px-3.5 py-2.5">
+                    <div className="font-bold text-[#1e293b]">{q.party}</div>
+                    {q.gstin && <div className="text-[11px] text-[#64748b]">GSTIN: {q.gstin}</div>}
+                  </td>
+                  <td className="px-3.5 py-2.5 text-[#475569]">{getBranchShortLabel(q.branch)}</td>
+                  <td className="px-3.5 py-2.5 text-right font-extrabold tabular-nums text-[#111c2b]">
+                    ₹{q.grandTotal.toFixed(2)}
+                  </td>
+                  <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleLoadQuoteForEdit(q)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#cfe0f7] bg-[#eef5ff] px-2.5 py-1 text-[11px] font-bold text-[#1d4ed8] hover:bg-[#dcebff]"
+                      >
+                        <Pencil className="h-3 w-3" />
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteQuote(q)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#fecaca] bg-[#fff1f2] px-2.5 py-1 text-[11px] font-bold text-[#be123c] hover:bg-[#ffe4e6]"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        Delete
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {savedQuotes.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="px-4 py-8 text-center text-[#64748b]">
+                    {loadingQuotes ? 'Loading saved quotations…' : 'No saved quotations yet.'}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Confirm Delete Quotation Modal */}
+      {confirmDeleteQuote && (
+        <div
+          className="fixed inset-0 z-[100002] flex items-center justify-center bg-[#0b131f]/50 p-4 backdrop-blur-sm"
+          onClick={() => !deletingQuoteId && setConfirmDeleteQuote(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-base font-extrabold text-[#111c2b]">Delete Quotation?</h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-[#64748b]">
+              Permanently delete quotation{' '}
+              <span className="font-bold text-[#1e293b]">{confirmDeleteQuote.quoteNo}</span> for{' '}
+              <span className="font-bold text-[#1e293b]">{confirmDeleteQuote.party}</span>?
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={Boolean(deletingQuoteId)}
+                onClick={() => setConfirmDeleteQuote(null)}
+                className="rounded-xl border border-[#d6dfe9] bg-white px-4 py-2 text-xs font-bold text-[#334155] hover:bg-[#f8fafc]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(deletingQuoteId)}
+                onClick={handleConfirmDeleteQuote}
+                className="rounded-xl bg-[#be123c] px-4 py-2 text-xs font-bold text-white hover:bg-[#9f1239] disabled:opacity-60"
+              >
+                {deletingQuoteId ? 'Deleting…' : 'Yes, Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Busy-Style Item Price, Unit & Discount Modal (opens on clicking Unit) */}
       {unitModalRow && (
@@ -1318,7 +1677,7 @@ export const QuotationPage: React.FC<{
             if (e.target === e.currentTarget) setPreviewOpen(false);
           }}
         >
-          <div className="mx-auto max-w-[205mm] rounded-xl bg-white p-6 text-[#111] shadow-2xl">
+          <div className="ae-quote-paper mx-auto max-w-[205mm] rounded-xl bg-white p-6 text-[#111] shadow-2xl">
             <div className="no-print mb-4 flex justify-between gap-2">
               <button
                 type="button"
@@ -1360,7 +1719,7 @@ export const QuotationPage: React.FC<{
                 <b>Customer Details:</b>
                 <div>Name: {party}</div>
                 <div>Mob: {mobile || '—'}</div>
-                <div>GSTIN: {gstin || '—'}</div>
+                {gstin.trim() && <div>GSTIN: {gstin.trim()}</div>}
               </div>
               <div className="border-l border-[#111] p-2.5">
                 <b>Shipping Address:</b>
@@ -1369,9 +1728,6 @@ export const QuotationPage: React.FC<{
               </div>
             </div>
 
-            <div className="border-[1.5px] border-t-0 border-[#111] py-1.5 text-center text-sm font-bold">
-              PM SURYA GHAR MUFT BIJLI YOJNA SOLAR ROOFTOP
-            </div>
             <div className="border-[1.5px] border-t-0 border-[#111] bg-[#8797a9] py-1.5 text-center text-base font-bold">
               QUOTATION
             </div>

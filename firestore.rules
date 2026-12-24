@@ -199,7 +199,7 @@ service cloud.firestore {
     }
 
     // =========================================================================
-    // Immutable Activity Logs (Append-only — zero update/delete permitted)
+    // Activity Logs (Append-only for members; Admin can delete entries)
     // =========================================================================
     match /activityLogs/{logId} {
       allow get, list: if isAdmin();
@@ -218,7 +218,8 @@ service cloud.firestore {
         && request.resource.data.updatedValue is string
         && request.resource.data.updatedValue.size() <= 500
         && request.resource.data.timestamp == request.time;
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isAdmin();
     }
 
     // =========================================================================
@@ -263,6 +264,29 @@ service cloud.firestore {
         && request.resource.data.reason is string
         && request.resource.data.reason.size() <= 400;
       allow update, delete: if isAdmin();
+    }
+
+    // =========================================================================
+    // Saved Solar Quotations (Admin only)
+    // =========================================================================
+    match /quotations/{quoteId} {
+      allow get, list: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(quoteId)
+        && request.resource.data.quoteNo is string
+        && request.resource.data.quoteNo.size() > 0
+        && request.resource.data.quoteNo.size() <= 64
+        && request.resource.data.party is string
+        && request.resource.data.party.size() <= 200
+        && request.resource.data.branch in ['gursahaiganj', 'kanpur']
+        && request.resource.data.get('gstin', '') is string
+        && request.resource.data.get('gstin', '').size() <= 40
+        && request.resource.data.rows is list
+        && request.resource.data.rows.size() <= 100
+        && request.resource.data.grandTotal is number
+        && request.resource.data.grandTotal >= 0
+        && request.resource.data.updatedByUid == request.auth.uid;
+      allow delete: if isAdmin();
     }
 
     // Default deny everything else
