@@ -583,8 +583,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   {authTab === 'forgot' ? (
                     <form onSubmit={handleForgotSubmit} className="space-y-4">
                       <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-amber-950">
-                        Registered email ya mobile number daalein. Linked email par password reset
-                        link bheja jayega.
+                        Sirf Admin dwara registered &amp; active email ya mobile number par hi
+                        password reset link bheja jayega.
                       </div>
 
                       <div>

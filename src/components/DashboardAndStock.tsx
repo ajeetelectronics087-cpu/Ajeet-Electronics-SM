@@ -51,6 +51,7 @@ import {
   getCategoryTotalsSummary,
   normalizeStatsForToday,
   searchBranchVendors,
+  searchDashboardInstant,
 } from '../services/firestoreQueries';
 import { PaginationControls } from './PaginationControls';
 
@@ -208,7 +209,7 @@ export const DashboardPage: React.FC<{
   onOpenMetricPage,
 }) => {
   const [search, setSearch] = useState('');
-  const debouncedSearch = useDebouncedValue(search, 300);
+  const debouncedSearch = useDebouncedValue(search, 150);
   const [dateScope, setDateScope] = useState<DateScopePreset>('month');
   const [customFrom, setCustomFrom] = useState<string>(() => `${todayISO().slice(0, 7)}-01`);
   const [customTo, setCustomTo] = useState<string>(() => todayISO());
@@ -395,7 +396,7 @@ export const DashboardPage: React.FC<{
     };
   }, [branch, alertTab, alertPage, refreshTrigger]);
 
-  // Indexed on-demand Dashboard search (runs only when search box has text)
+  // Fast cached instant Dashboard search (serial numbers, kW, watt, invoice/challan, party, model)
   useEffect(() => {
     const clean = debouncedSearch.trim();
     if (!clean) {
@@ -408,27 +409,18 @@ export const DashboardPage: React.FC<{
 
     let cancelled = false;
     setSearchLoading(true);
-    void Promise.all([
-      fetchProductsPage({
-        branch,
-        search: clean,
-        page: 1,
-        pageSize: 20,
-        cursorMap: new Map(),
-      }),
-      fetchHistoryPage({
-        branch,
-        search: clean,
-        page: 1,
-        pageSize: 20,
-        cursorMap: new Map(),
-      }),
-    ])
-      .then(async ([prodRes, histRes]) => {
+    void searchDashboardInstant({
+      branch,
+      query: clean,
+      refreshKey: refreshTrigger,
+      maxProducts: 15,
+      maxHistory: 15,
+    })
+      .then(async ({ products, history }) => {
         if (cancelled) return;
-        setSearchProducts(prodRes.items);
-        setSearchHistory(histRes.items);
-        const meta = await fetchProductRowMetaMap(prodRes.items);
+        setSearchProducts(products);
+        setSearchHistory(history);
+        const meta = await fetchProductRowMetaMap(products.slice(0, 10));
         if (!cancelled) {
           setSearchMetaMap(meta);
         }
@@ -446,7 +438,7 @@ export const DashboardPage: React.FC<{
     return () => {
       cancelled = true;
     };
-  }, [branch, debouncedSearch]);
+  }, [branch, debouncedSearch, refreshTrigger]);
 
   const categoryCards: {
     cat: ProductCategory;
@@ -581,7 +573,7 @@ export const DashboardPage: React.FC<{
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search products, models, serials, bills..."
+              placeholder="Search serial no, kW, invoice/challan, model, party..."
               className="w-full rounded-lg border border-slate-200 bg-[#f8fafc] py-2.5 pl-10 pr-9 text-[15px] text-slate-900 placeholder:text-slate-400 focus:border-[#2563eb] focus:bg-white focus:outline-none sm:text-sm"
             />
             {search && (
@@ -593,6 +585,164 @@ export const DashboardPage: React.FC<{
               >
                 <X className="h-3.5 w-3.5" />
               </button>
+            )}
+
+            {/* Instant Search Dropdown directly beneath search box */}
+            {q.length > 0 && (
+              <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-40 max-h-[68vh] overflow-y-auto rounded-xl border border-[#2563eb]/35 bg-white p-3 shadow-[0_18px_42px_rgba(15,36,68,0.18)] space-y-3">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-extrabold text-[#0f2444]">
+                      Results for &ldquo;{q}&rdquo;
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {searchLoading
+                        ? 'Searching products, serials & bills…'
+                        : `${searchProducts.length} product${searchProducts.length === 1 ? '' : 's'} · ${searchHistory.length} transaction${searchHistory.length === 1 ? '' : 's'}`}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSearch('')}
+                    className="shrink-0 rounded-md bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-200"
+                  >
+                    Clear ✕
+                  </button>
+                </div>
+
+                {searchLoading ? (
+                  <div className="py-5 text-center text-xs font-medium text-slate-500">
+                    Searching…
+                  </div>
+                ) : searchProducts.length === 0 && searchHistory.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-5 text-center text-xs text-slate-500">
+                    No match found for &ldquo;{q}&rdquo;.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {searchProducts.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#1d4ed8]">
+                          Products &amp; Serials ({searchProducts.length})
+                        </div>
+                        {searchProducts.map((p) => {
+                          const meta = searchMetaMap.get(p.id);
+                          const qty = Number(p.qty) || 0;
+                          const matchedSerial = (p.serials || []).find((sn) =>
+                            sn.toLowerCase().replace(/[^a-z0-9]/g, '').includes(q.toLowerCase().replace(/[^a-z0-9]/g, ''))
+                          );
+                          return (
+                            <div
+                              key={p.id}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2 transition hover:border-[#93c5fd] hover:bg-[#eff6ff]/60"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate text-xs font-extrabold text-slate-900">
+                                  {`${p.brand || ''} ${p.model || ''}`.trim() || '—'} ·{' '}
+                                  <span className="font-semibold text-[#1d4ed8]">
+                                    {formatSpecWithUnit(p)}
+                                  </span>
+                                </div>
+                                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
+                                  <span>{p.category}</span>
+                                  {matchedSerial && (
+                                    <span className="rounded bg-blue-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-blue-900">
+                                      SN: {matchedSerial}
+                                    </span>
+                                  )}
+                                  {meta?.lastVendor && <span>Supplier: {meta.lastVendor}</span>}
+                                </div>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                <span className="text-xs font-extrabold tabular-nums text-slate-900">
+                                  Qty {qty}
+                                </span>
+                                {statusBadge(qty)}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSearch('');
+                                    onOpenCategory(p.category);
+                                  }}
+                                  className="rounded-md bg-[#eff6ff] px-2 py-1 text-[11px] font-bold text-[#1d4ed8] hover:bg-[#dbeafe]"
+                                >
+                                  Open
+                                </button>
+                                {isAdmin && onEditProduct && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSearch('');
+                                      onEditProduct(p);
+                                    }}
+                                    className="rounded-md bg-[#0f2444] px-2 py-1 text-[11px] font-bold text-white hover:bg-[#1a3866]"
+                                  >
+                                    Edit
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {searchHistory.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-600">
+                          Invoices, Challans &amp; Transactions ({searchHistory.length})
+                        </div>
+                        {searchHistory.map((x) => {
+                          const amt = Number(x.amount) || 0;
+                          return (
+                            <button
+                              key={x.id}
+                              type="button"
+                              onClick={() => {
+                                setSearch('');
+                                onNavigate('history');
+                              }}
+                              className="flex w-full items-start justify-between gap-2 rounded-lg border border-slate-100 bg-white px-3 py-2 text-left transition hover:border-[#93c5fd] hover:bg-[#eff6ff]/50"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                                  <span
+                                    className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
+                                      x.type === 'IN'
+                                        ? 'bg-emerald-100 text-emerald-800'
+                                        : 'bg-blue-100 text-blue-800'
+                                    }`}
+                                  >
+                                    {x.type === 'IN' ? 'IN' : 'OUT'}
+                                  </span>
+                                  <span className="truncate font-bold text-slate-900">
+                                    {x.product}
+                                  </span>
+                                  <span className="text-[11px] text-slate-500">· {x.date}</span>
+                                </div>
+                                <div className="mt-0.5 truncate text-[11px] text-slate-600">
+                                  {x.party ? `${x.party} · ` : ''}
+                                  {x.details || '—'}
+                                </div>
+                              </div>
+                              <div className="shrink-0 text-right">
+                                <div className="text-xs font-extrabold tabular-nums text-slate-900">
+                                  {amt > 0 ? formatINR(amt) : `Qty ${Number(x.qty) || 0}`}
+                                </div>
+                                {amt > 0 && (
+                                  <div className="text-[10.5px] text-slate-500">
+                                    Qty {Number(x.qty) || 0}
+                                  </div>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
           </div>
 
@@ -678,211 +828,6 @@ export const DashboardPage: React.FC<{
         </div>
       </div>
 
-      {/* Instant Live Indexed Search Results */}
-      {q.length > 0 && (
-        <div className="ae-fade-up rounded-xl border border-[#2563eb]/40 bg-white p-4 shadow-[0_12px_32px_rgba(15,36,68,0.1)] space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-            <div>
-              <h3 className="m-0 text-sm sm:text-base font-bold text-[#0f2444]">
-                Instant Results for &ldquo;{q}&rdquo;
-              </h3>
-              <p className="m-0 text-xs text-slate-500">
-                {searchLoading
-                  ? 'Searching indexed database…'
-                  : `${searchProducts.length} product${searchProducts.length === 1 ? '' : 's'} · ${searchHistory.length} transaction${searchHistory.length === 1 ? '' : 's'} in ${getBranchLabel(branchFilter)}`}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setSearch('')}
-              className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200"
-            >
-              Clear Search ✕
-            </button>
-          </div>
-
-          {searchLoading ? (
-            <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-6 text-center text-sm font-medium text-slate-600">
-              Searching indexed records…
-            </div>
-          ) : searchProducts.length === 0 && searchHistory.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
-              No matching products, serial numbers, or transactions found for &ldquo;{q}&rdquo;.
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {searchProducts.length > 0 && (
-                <div>
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#1d4ed8]">
-                      Matching Products (Top {searchProducts.length})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onOpenMetricPage('total')}
-                      className="text-xs font-bold text-[#1d4ed8] hover:underline"
-                    >
-                      Open Full Stock Page →
-                    </button>
-                  </div>
-                  <div className="overflow-auto rounded-lg border border-slate-200">
-                    <table className="w-full min-w-[860px] border-collapse text-left">
-                      <thead>
-                        <tr>
-                          {[
-                            'Branch',
-                            'Product / Model',
-                            'Category',
-                            'Spec',
-                            'Purchase & Supplier',
-                            'Today IN/OUT',
-                            'Stock',
-                            'Action',
-                          ].map((h) => (
-                            <th
-                              key={h}
-                              className="bg-slate-50 px-3 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-500"
-                            >
-                              {h}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {searchProducts.map((p) => {
-                          const meta = searchMetaMap.get(p.id);
-                          const qty = Number(p.qty) || 0;
-                          return (
-                            <tr key={p.id} className="border-t border-slate-100 hover:bg-[#eff6ff]/40">
-                              <td className="px-3 py-2.5 text-xs font-semibold text-[#1e3a8a] whitespace-nowrap">
-                                {getBranchShortLabel(p.branch)}
-                              </td>
-                              <td className="px-3 py-2.5 text-[13px] font-bold text-slate-900">
-                                {`${p.brand || ''} ${p.model || ''}`.trim() || '—'}
-                              </td>
-                              <td className="px-3 py-2.5 text-xs font-medium text-slate-600">
-                                {p.category}
-                              </td>
-                              <td className="px-3 py-2.5 text-xs font-medium text-slate-700">
-                                {formatSpecWithUnit(p)}
-                              </td>
-                              <td className="px-3 py-2.5 text-xs text-slate-600">
-                                <div className="font-semibold text-slate-800">
-                                  {meta?.lastPurchaseDate || '—'}
-                                </div>
-                                {meta?.lastVendor && (
-                                  <div className="text-[11px] text-slate-500">{meta.lastVendor}</div>
-                                )}
-                              </td>
-                              <td className="px-3 py-2.5 text-xs font-bold tabular-nums whitespace-nowrap">
-                                <span className="text-[#15803d]">+{meta?.todayIn || 0}</span>
-                                <span className="mx-1 text-slate-300">/</span>
-                                <span className="text-[#b91c1c]">-{meta?.todayOut || 0}</span>
-                              </td>
-                              <td className="px-3 py-2.5 text-xs whitespace-nowrap">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="font-bold text-slate-900 tabular-nums">
-                                    {qty}
-                                  </span>
-                                  {statusBadge(qty)}
-                                </div>
-                              </td>
-                              <td className="px-3 py-2.5 text-xs whitespace-nowrap">
-                                <div className="flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => onOpenCategory(p.category)}
-                                    className="rounded-md bg-[#eff6ff] px-2.5 py-1 text-xs font-bold text-[#1d4ed8] hover:bg-[#dbeafe]"
-                                  >
-                                    Details →
-                                  </button>
-                                  {isAdmin && onEditProduct && (
-                                    <button
-                                      type="button"
-                                      onClick={() => onEditProduct(p)}
-                                      className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-bold text-[#0f2444] hover:bg-slate-200"
-                                    >
-                                      Edit
-                                    </button>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {searchHistory.length > 0 && (
-                <div>
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#0f2444]">
-                      Matching Transactions / Bills (Top {Math.min(10, searchHistory.length)})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('history')}
-                      className="text-xs font-bold text-[#1d4ed8] hover:underline"
-                    >
-                      Open Stock History →
-                    </button>
-                  </div>
-                  <div className="overflow-auto rounded-lg border border-slate-200">
-                    <table className="w-full min-w-[760px] border-collapse text-left">
-                      <thead>
-                        <tr>
-                          {['Date', 'Type', 'Product', 'Qty', 'Amount', 'Party / Customer', 'Details'].map(
-                            (h) => (
-                              <th
-                                key={h}
-                                className="bg-slate-50 px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-500"
-                              >
-                                {h}
-                              </th>
-                            )
-                          )}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {searchHistory.slice(0, 10).map((x) => {
-                          const amt = Number(x.amount) || 0;
-                          return (
-                            <tr key={x.id} className="border-t border-slate-100 hover:bg-[#eff6ff]/40">
-                              <td className="px-3 py-2 text-xs tabular-nums whitespace-nowrap">{x.date}</td>
-                              <td className="px-3 py-2 text-xs font-bold whitespace-nowrap">
-                                {x.type === 'IN' ? (
-                                  <span className="text-[#15803d]">Purchase (IN)</span>
-                                ) : (
-                                  <span className="text-[#1d4ed8]">Sale (OUT)</span>
-                                )}
-                              </td>
-                              <td className="px-3 py-2 text-xs font-bold text-slate-900">{x.product}</td>
-                              <td className="px-3 py-2 text-xs font-bold tabular-nums">
-                                {Number(x.qty) || 0}
-                              </td>
-                              <td className="px-3 py-2 text-xs font-bold tabular-nums whitespace-nowrap">
-                                {amt > 0 ? formatINR(amt) : '—'}
-                              </td>
-                              <td className="px-3 py-2 text-xs text-slate-700">{x.party || '—'}</td>
-                              <td className="max-w-[240px] break-words px-3 py-2 text-xs text-slate-500">
-                                {x.details || '—'}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
       {/* Executive ERP Overview Header Banner */}
       <div className="relative overflow-hidden rounded-xl border border-[#1e3a8a]/25 bg-gradient-to-r from-[#0b1f3b] via-[#102a50] to-[#163a6c] px-4 py-3.5 text-white shadow-[0_6px_20px_rgba(15,36,68,0.14)] sm:px-5 sm:py-4">
         <svg
@@ -902,8 +847,6 @@ export const DashboardPage: React.FC<{
         <div className="relative z-10 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-blue-200/90 sm:gap-2 sm:text-xs">
-              <span>{getBranchShortLabel(branchFilter)} Branch</span>
-              <span aria-hidden="true">·</span>
               <span>Inventory &amp; Dispatch Operations</span>
               {statsSyncing && (
                 <>

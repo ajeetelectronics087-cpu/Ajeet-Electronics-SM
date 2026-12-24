@@ -176,11 +176,15 @@ export function pickPrimarySearchToken(rawQuery: string): string | null {
   return best;
 }
 
+function compactAlnum(raw: string): string {
+  return raw.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
 export function matchesProductQuery(p: Product, rawQuery: string): boolean {
   const q = rawQuery.trim().toLowerCase();
   if (!q) return true;
   const terms = q.split(/\s+/).filter(Boolean);
-  const haystack = [
+  const rawHaystack = [
     p.brand,
     p.model,
     p.spec,
@@ -191,14 +195,19 @@ export function matchesProductQuery(p: Product, rawQuery: string): boolean {
   ]
     .join(' ')
     .toLowerCase();
-  return terms.every((t) => haystack.includes(t));
+  const compactHaystack = compactAlnum(rawHaystack);
+  return terms.every((t) => {
+    if (rawHaystack.includes(t)) return true;
+    const ct = compactAlnum(t);
+    return ct.length > 0 && compactHaystack.includes(ct);
+  });
 }
 
 export function matchesHistoryQuery(h: StockHistoryEntry, rawQuery: string): boolean {
   const q = rawQuery.trim().toLowerCase();
   if (!q) return true;
   const terms = q.split(/\s+/).filter(Boolean);
-  const haystack = [
+  const rawHaystack = [
     h.date,
     h.type,
     h.category,
@@ -212,7 +221,12 @@ export function matchesHistoryQuery(h: StockHistoryEntry, rawQuery: string): boo
   ]
     .join(' ')
     .toLowerCase();
-  return terms.every((t) => haystack.includes(t));
+  const compactHaystack = compactAlnum(rawHaystack);
+  return terms.every((t) => {
+    if (rawHaystack.includes(t)) return true;
+    const ct = compactAlnum(t);
+    return ct.length > 0 && compactHaystack.includes(ct);
+  });
 }
 
 export function matchesVendorQuery(v: Vendor, rawQuery: string): boolean {

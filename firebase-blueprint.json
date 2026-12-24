@@ -670,6 +670,16 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["quoteNo", "branch", "party", "rows", "grandTotal", "updatedByUid", "updatedAt"]
+    },
+    "ResetLookup": {
+      "title": "ResetLookup",
+      "description": "PII-free SHA-256 email hash registry to verify active registered portal accounts before sending password reset links.",
+      "type": "object",
+      "properties": {
+        "active": { "type": "boolean" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["active", "uid"]
     }
   },
   "firestore": {
@@ -732,6 +742,10 @@
     "/quotations/{quoteId}": {
       "schema": { "$ref": "#/entities/Quotation" },
       "description": "Saved solar GST quotations with edit and delete support."
+    },
+    "/reset_lookup/{emailHash}": {
+      "schema": { "$ref": "#/entities/ResetLookup" },
+      "description": "SHA-256 hashed email lookup allowing single-doc verification of active accounts before password reset."
     }
   }
 }

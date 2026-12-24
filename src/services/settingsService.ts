@@ -52,6 +52,7 @@ import {
   resolveUserPermissions,
 } from '../types/settings';
 import { buildProductSearchTokens } from '../utils/searchTokens';
+import { hashEmailForResetLookup } from '../utils/resetLookup';
 import {
   fetchAllCollectionChunked,
   findProductByKey,
@@ -416,6 +417,12 @@ export async function createUserByAdmin(params: {
     });
   }
 
+  const emailHash = await hashEmailForResetLookup(cleanEmail);
+  batch.set(doc(db, 'reset_lookup', emailHash), {
+    active: true,
+    uid: newUid,
+  });
+
   try {
     await batch.commit();
   } catch (err) {
@@ -497,6 +504,19 @@ export async function updateUserByAdmin(params: {
     });
   }
 
+  if (params.target.email && params.target.email.includes('@')) {
+    const emailHash = await hashEmailForResetLookup(params.target.email);
+    const isActiveForReset = !nextDisabled && (nextDisabled ? false : params.target.approved);
+    if (isActiveForReset) {
+      batch.set(doc(db, 'reset_lookup', emailHash), {
+        active: true,
+        uid: params.target.uid,
+      });
+    } else {
+      batch.delete(doc(db, 'reset_lookup', emailHash));
+    }
+  }
+
   try {
     await batch.commit();
   } catch (err) {
@@ -517,6 +537,10 @@ export async function deleteUserRecordByAdmin(target: UserProfile): Promise<void
   if (BLUEPRINT_LIMITS.MOBILE_REGEX.test(cleanMobile)) {
     batch.delete(doc(db, 'mobileClaims', cleanMobile));
     batch.delete(doc(db, 'phone_lookup', cleanMobile));
+  }
+  if (target.email && target.email.includes('@')) {
+    const emailHash = await hashEmailForResetLookup(target.email);
+    batch.delete(doc(db, 'reset_lookup', emailHash));
   }
   try {
     await batch.commit();

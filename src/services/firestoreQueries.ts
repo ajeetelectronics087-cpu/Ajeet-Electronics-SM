@@ -1780,3 +1780,66 @@ export async function fetchDashboardPeriodTotals(opts: {
   }
 }
 
+// ---------- Cached Instant Dashboard Search (Serial, kW, Invoice/Challan, Party, Model) ----------
+
+interface CachedSearchIndex {
+  ts: number;
+  products: Product[];
+  history: StockHistoryEntry[];
+}
+
+const DASHBOARD_SEARCH_CACHE_TTL_MS = 2 * 60 * 1000;
+const dashboardSearchCache = new Map<string, CachedSearchIndex>();
+
+export async function searchDashboardInstant(opts: {
+  branch: BranchId;
+  query: string;
+  refreshKey?: number;
+  maxProducts?: number;
+  maxHistory?: number;
+}): Promise<{ products: Product[]; history: StockHistoryEntry[] }> {
+  const clean = opts.query.trim();
+  if (!clean) return { products: [], history: [] };
+
+  const cacheKey = `${opts.branch}:${opts.refreshKey ?? 0}`;
+  let idx = dashboardSearchCache.get(cacheKey);
+  if (!idx || Date.now() - idx.ts > DASHBOARD_SEARCH_CACHE_TTL_MS) {
+    const prodSnap = await getDocs(
+      query(collection(db, 'products'), where('branch', '==', opts.branch), limit(500))
+    );
+    let histSnap: QuerySnapshot<DocumentData>;
+    try {
+      histSnap = await getDocs(
+        query(
+          collection(db, 'history'),
+          where('branch', '==', opts.branch),
+          orderBy('createdAt', 'desc'),
+          limit(500)
+        )
+      );
+    } catch {
+      histSnap = await getDocs(
+        query(collection(db, 'history'), where('branch', '==', opts.branch), limit(500))
+      );
+    }
+
+    const products: Product[] = prodSnap.docs.map((d) => {
+      const data = d.data() as Omit<Product, 'id'>;
+      return { ...data, id: d.id, branch: normalizeBranch(data.branch) };
+    });
+    const history: StockHistoryEntry[] = histSnap.docs.map((d) => {
+      const data = d.data() as Omit<StockHistoryEntry, 'id'>;
+      return { ...data, id: d.id, branch: normalizeBranch(data.branch) };
+    });
+
+    idx = { ts: Date.now(), products, history };
+    dashboardSearchCache.set(cacheKey, idx);
+  }
+
+  const maxP = opts.maxProducts ?? 15;
+  const maxH = opts.maxHistory ?? 15;
+  const products = idx.products.filter((p) => matchesProductQuery(p, clean)).slice(0, maxP);
+  const history = idx.history.filter((h) => matchesHistoryQuery(h, clean)).slice(0, maxH);
+
+  return { products, history };
+}

@@ -70,6 +70,23 @@ service cloud.firestore {
     }
 
     // =========================================================================
+    // PII-Free Email Reset Verification Lookup (SHA-256 doc ID, list denied)
+    // =========================================================================
+    match /reset_lookup/{emailHash} {
+      allow get: if emailHash is string && emailHash.matches('^[a-f0-9]{64}$');
+      allow list: if false;
+      allow create, update: if emailHash is string
+        && emailHash.matches('^[a-f0-9]{64}$')
+        && request.resource.data.keys().hasOnly(['active', 'uid'])
+        && request.resource.data.active is bool
+        && request.resource.data.uid is string
+        && request.resource.data.uid.size() > 0
+        && request.resource.data.uid.size() <= 128
+        && (isAdmin() || (isSignedIn() && request.resource.data.uid == request.auth.uid));
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+    }
+
+    // =========================================================================
     // Trusted Admin Registry
     // =========================================================================
     match /admins/{userId} {

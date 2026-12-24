@@ -89,6 +89,7 @@ import {
   rebuildBranchStatsAndSyncLegacy,
   toFirestoreBranchStatsPayload,
 } from './services/firestoreQueries';
+import { isEmailRegisteredForReset, syncResetLookupRecord } from './utils/resetLookup';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { WelcomeSplash } from './components/WelcomeSplash';
 import { LoginScreen } from './components/LoginScreen';
@@ -161,8 +162,6 @@ const NAV_ITEMS: { id: PageId; label: string; icon: string; adminOnly?: boolean 
   { id: 'dashboard', label: 'Dashboard', icon: '⌂' },
   { id: 'stock', label: 'Stock / Products', icon: '▣' },
   { id: 'otherItems', label: 'Other Items', icon: '＋' },
-  { id: 'inward', label: 'Stock Inward', icon: '↓' },
-  { id: 'outward', label: 'Stock Outward', icon: '↑' },
   { id: 'recentTransactions', label: 'Recent Transactions', icon: '🕒' },
   { id: 'history', label: 'Stock History', icon: '▤' },
   { id: 'reports', label: 'Reports & Analytics', icon: '◔' },
@@ -226,10 +225,12 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [branchMenuOpen, setBranchMenuOpen] = useState(false);
   const [branchSwitchConfirmOpen, setBranchSwitchConfirmOpen] = useState(false);
+  const [idleCountdownSec, setIdleCountdownSec] = useState<number | null>(null);
   const [splashVisible, setSplashVisible] = useState(false);
   const playedIntroUidRef = useRef<string | null>(null);
   const authHistoryGuardedRef = useRef(false);
   const reloginCheckDoneRef = useRef(false);
+  const resetLookupSyncedRef = useRef<Set<string>>(new Set());
 
   // Hydrate saved Light / Dark Theme on mount
   useEffect(() => {
@@ -621,6 +622,13 @@ export default function App() {
       role: userProfile.role,
       branch: selectedBranch,
     });
+    if (userProfile.email || firebaseUser.email) {
+      void syncResetLookupRecord(
+        firebaseUser.uid,
+        (userProfile.email || firebaseUser.email || '').trim().toLowerCase(),
+        true
+      );
+    }
   }, [authReady, firebaseUser, isApprovedMember, userProfile, selectedBranch]);
 
   // Lightweight single-doc listeners for Dashboard branchStats, company profile & app settings
@@ -706,12 +714,21 @@ export default function App() {
     const unsubUsers = onSnapshot(
       query(collection(db, 'users'), limit(300)),
       (snap) => {
-        setUsers(
-          snap.docs.map((d) => {
-            const data = d.data() as UserProfile;
-            return { ...data, uid: data.uid || d.id };
-          })
-        );
+        const list = snap.docs.map((d) => {
+          const data = d.data() as UserProfile;
+          return { ...data, uid: data.uid || d.id };
+        });
+        setUsers(list);
+        // Keep SHA-256 reset_lookup registry synced for all existing users (once per user/state per session)
+        list.forEach((u) => {
+          if (!u.email || !u.email.includes('@')) return;
+          const isActive = u.approved === true && u.status === 'approved' && !u.disabled;
+          const syncKey = `${u.uid}:${u.email.toLowerCase()}:${isActive ? '1' : '0'}`;
+          if (!resetLookupSyncedRef.current.has(syncKey)) {
+            resetLookupSyncedRef.current.add(syncKey);
+            void syncResetLookupRecord(u.uid, u.email, isActive);
+          }
+        });
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'users')
     );
@@ -1130,7 +1147,18 @@ export default function App() {
     setAuthBusy(true);
     try {
       const trimmed = identifier.trim();
-      const resolvedEmail = await resolveEmailFromIdentifier(trimmed);
+      const resolvedEmail = (await resolveEmailFromIdentifier(trimmed)).trim().toLowerCase();
+
+      // Strictly block password reset emails for unknown, unapproved, or deactivated accounts
+      const registeredActive = await isEmailRegisteredForReset(resolvedEmail);
+      if (!registeredActive) {
+        throw new Error(
+          trimmed.includes('@')
+            ? 'This email is not registered or active in Ajeet Electronics SM portal. Please contact Admin.'
+            : 'This mobile number is not registered with an active account. Please contact Admin.'
+        );
+      }
+
       await sendPasswordResetEmail(auth, resolvedEmail);
       notify(
         trimmed.includes('@')
@@ -1228,6 +1256,7 @@ export default function App() {
     setPageTrail([]);
     setBranchSwitchConfirmOpen(false);
     setBranchMenuOpen(false);
+    setIdleCountdownSec(null);
     setSplashVisible(false);
   };
 
@@ -1248,27 +1277,65 @@ export default function App() {
     }
   }, []);
 
-  // Auto-logout on inactivity (2 minutes), tab close/cut (pagehide), and browser Back button (popstate)
+  // Auto-logout: 1 min idle -> blur portal + 1 min countdown (cancels on any activity)
+  // Also logs out on tab close/cut (pagehide) and browser Back button (popstate)
   useEffect(() => {
     const isLoggedIn = Boolean(firebaseUser && isApprovedMember);
     if (!isLoggedIn) {
       authHistoryGuardedRef.current = false;
+      setIdleCountdownSec(null);
       return;
     }
 
-    const INACTIVITY_LIMIT_MS = 2 * 60 * 1000; // 2 minutes
+    const IDLE_BEFORE_COUNTDOWN_MS = 60 * 1000; // 1 minute idle before warning
+    const COUNTDOWN_SECONDS = 60; // 1 minute countdown with blur overlay
     let idleTimer: number | null = null;
+    let countdownInterval: number | null = null;
+    let countdownActive = false;
+    let remainingSec = COUNTDOWN_SECONDS;
     let lastReset = 0;
+
+    const clearCountdown = () => {
+      if (countdownInterval !== null) {
+        window.clearInterval(countdownInterval);
+        countdownInterval = null;
+      }
+      countdownActive = false;
+      remainingSec = COUNTDOWN_SECONDS;
+      setIdleCountdownSec(null);
+    };
+
+    const startCountdown = () => {
+      if (countdownActive) return;
+      countdownActive = true;
+      remainingSec = COUNTDOWN_SECONDS;
+      setIdleCountdownSec(remainingSec);
+      countdownInterval = window.setInterval(() => {
+        remainingSec -= 1;
+        if (remainingSec <= 0) {
+          clearCountdown();
+          notify('Logged out automatically due to inactivity.');
+          void signOutRef.current();
+          return;
+        }
+        setIdleCountdownSec(remainingSec);
+      }, 1000);
+    };
 
     const resetIdleTimer = () => {
       const now = Date.now();
-      if (now - lastReset < 1000) return;
+      // If countdown is already visible, ANY activity cancels it immediately!
+      if (countdownActive) {
+        clearCountdown();
+        lastReset = now;
+        if (idleTimer !== null) window.clearTimeout(idleTimer);
+        idleTimer = window.setTimeout(startCountdown, IDLE_BEFORE_COUNTDOWN_MS);
+        return;
+      }
+      if (now - lastReset < 500) return;
       lastReset = now;
       if (idleTimer !== null) window.clearTimeout(idleTimer);
-      idleTimer = window.setTimeout(() => {
-        notify('Logged out automatically due to inactivity.');
-        void signOutRef.current();
-      }, INACTIVITY_LIMIT_MS);
+      idleTimer = window.setTimeout(startCountdown, IDLE_BEFORE_COUNTDOWN_MS);
     };
 
     const activityEvents: (keyof WindowEventMap)[] = [
@@ -1318,6 +1385,7 @@ export default function App() {
 
     return () => {
       if (idleTimer !== null) window.clearTimeout(idleTimer);
+      clearCountdown();
       activityEvents.forEach((evt) => window.removeEventListener(evt, resetIdleTimer));
       window.removeEventListener('pagehide', handlePageHide);
       window.removeEventListener('popstate', handlePopState);
@@ -3990,6 +4058,33 @@ export default function App() {
         onSave={handleUpdateProduct}
         onNotify={notify}
       />
+
+      {idleCountdownSec !== null && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Inactivity logout countdown"
+          className="fixed inset-0 z-[100003] flex items-center justify-center bg-[#0b131f]/55 p-4 backdrop-blur-md"
+        >
+          <div className="w-full max-w-xs rounded-2xl border border-[#dce4f0] bg-white p-6 text-center shadow-[0_24px_60px_rgba(11,19,31,0.38)]">
+            <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100 text-2xl font-black text-amber-700">
+              ⏱
+            </div>
+            <h3 className="m-0 text-base font-extrabold text-[#111c2b]">Session Idle</h3>
+            <p className="mt-1.5 text-xs font-medium text-[#64748b]">
+              No activity detected. Auto-logout in
+            </p>
+            <div className="mt-3 text-4xl font-black tracking-tight tabular-nums text-[#be123c]">
+              {`${String(Math.floor(idleCountdownSec / 60)).padStart(2, '0')}:${String(
+                idleCountdownSec % 60
+              ).padStart(2, '0')}`}
+            </div>
+            <p className="mt-3 text-[11px] font-semibold text-[#475569]">
+              Move mouse, tap screen, or press any key to stay logged in.
+            </p>
+          </div>
+        </div>
+      )}
 
       <OfflineIndicator />
 

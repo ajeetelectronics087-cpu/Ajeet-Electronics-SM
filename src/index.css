@@ -823,27 +823,34 @@
    ========================================================================= */
 html.ae-theme-dark,
 html.ae-theme-dark body {
-  background-color: #0b1220 !important;
-  color: #e2e8f0 !important;
+  background-color: #09111e !important;
+  color: #f1f5f9 !important;
   color-scheme: dark;
 }
 
 html.ae-theme-dark .ae-app-shell,
 html.ae-theme-dark main {
-  background-color: #0b1220 !important;
-  color: #e2e8f0;
+  background-color: #09111e !important;
+  color: #f1f5f9 !important;
 }
 
 html.ae-theme-dark header {
-  background-color: #0f1a2c !important;
-  border-color: #1e2f48 !important;
+  background-color: #0f1b2e !important;
+  border-color: #243754 !important;
 }
 
+/* Surfaces */
 html.ae-theme-dark .bg-white:not(.ae-quote-paper):not(.ae-quote-paper *) {
-  background-color: #131f33 !important;
+  background-color: #132138 !important;
 }
 
+html.ae-theme-dark .bg-slate-50:not(.ae-quote-paper *),
+html.ae-theme-dark .bg-slate-50\/70:not(.ae-quote-paper *),
+html.ae-theme-dark .bg-slate-100:not(.ae-quote-paper *),
+html.ae-theme-dark .bg-gray-50:not(.ae-quote-paper *),
+html.ae-theme-dark .bg-gray-100:not(.ae-quote-paper *),
 html.ae-theme-dark .bg-\[\#f8fafc\]:not(.ae-quote-paper *),
+html.ae-theme-dark .bg-\[\#f8fbff\]:not(.ae-quote-paper *),
 html.ae-theme-dark .bg-\[\#f7f9fc\]:not(.ae-quote-paper *),
 html.ae-theme-dark .bg-\[\#f6f8fb\]:not(.ae-quote-paper *),
 html.ae-theme-dark .bg-\[\#f5f7fa\]:not(.ae-quote-paper *),
@@ -851,10 +858,47 @@ html.ae-theme-dark .bg-\[\#f4f7fb\]:not(.ae-quote-paper *),
 html.ae-theme-dark .bg-\[\#f1f5f9\]:not(.ae-quote-paper *),
 html.ae-theme-dark .bg-\[\#f9fbfd\]:not(.ae-quote-paper *),
 html.ae-theme-dark .bg-\[\#eef2fa\]:not(.ae-quote-paper *),
-html.ae-theme-dark .bg-\[\#eef2f7\]:not(.ae-quote-paper *) {
-  background-color: #0f1a2c !important;
+html.ae-theme-dark .bg-\[\#eef2f7\]:not(.ae-quote-paper *),
+html.ae-theme-dark .bg-\[\#e9eef7\]:not(.ae-quote-paper *) {
+  background-color: #0e1a2d !important;
 }
 
+html.ae-theme-dark .bg-\[\#eff6ff\]:not(.ae-quote-paper *),
+html.ae-theme-dark .bg-\[\#eef5ff\]:not(.ae-quote-paper *),
+html.ae-theme-dark .bg-blue-50:not(.ae-quote-paper *),
+html.ae-theme-dark .bg-blue-50\/70:not(.ae-quote-paper *),
+html.ae-theme-dark .bg-sky-50:not(.ae-quote-paper *) {
+  background-color: #142c52 !important;
+}
+
+html.ae-theme-dark .bg-amber-50:not(.ae-quote-paper *),
+html.ae-theme-dark .bg-amber-100:not(.ae-quote-paper *) {
+  background-color: #36250b !important;
+}
+
+html.ae-theme-dark .bg-emerald-50:not(.ae-quote-paper *),
+html.ae-theme-dark .bg-emerald-100:not(.ae-quote-paper *),
+html.ae-theme-dark .bg-green-50:not(.ae-quote-paper *) {
+  background-color: #0d2f25 !important;
+}
+
+html.ae-theme-dark .bg-rose-50:not(.ae-quote-paper *),
+html.ae-theme-dark .bg-red-50:not(.ae-quote-paper *),
+html.ae-theme-dark .bg-\[\#fff1f2\]:not(.ae-quote-paper *),
+html.ae-theme-dark .bg-\[\#fff0f0\]:not(.ae-quote-paper *) {
+  background-color: #3d1522 !important;
+}
+
+html.ae-theme-dark .bg-blue-100:not(.ae-quote-paper *) {
+  background-color: #1b3d70 !important;
+}
+
+/* Borders */
+html.ae-theme-dark .border-slate-100,
+html.ae-theme-dark .border-slate-200,
+html.ae-theme-dark .border-slate-200\/90,
+html.ae-theme-dark .border-slate-300,
+html.ae-theme-dark .border-gray-200,
 html.ae-theme-dark .border-\[\#e9eef4\],
 html.ae-theme-dark .border-\[\#e6ecf2\],
 html.ae-theme-dark .border-\[\#e2e8f0\],
@@ -862,62 +906,123 @@ html.ae-theme-dark .border-\[\#dfe5ed\],
 html.ae-theme-dark .border-\[\#d8e1ec\],
 html.ae-theme-dark .border-\[\#d6dfe9\],
 html.ae-theme-dark .border-\[\#dce3eb\],
+html.ae-theme-dark .border-\[\#dce4f0\],
+html.ae-theme-dark .border-\[\#dbe5f2\],
+html.ae-theme-dark .border-\[\#cfe0f7\],
+html.ae-theme-dark .border-\[\#edf1f7\],
 html.ae-theme-dark .border-\[\#edf2f7\],
 html.ae-theme-dark .divide-\[\#edf2f7\] > :not(:first-child) {
-  border-color: #243550 !important;
+  border-color: #293e5e !important;
 }
 
-html.ae-theme-dark .text-\[\#111c2b\],
-html.ae-theme-dark .text-\[\#111a26\],
-html.ae-theme-dark .text-\[\#182738\],
-html.ae-theme-dark .text-\[\#1b3044\],
-html.ae-theme-dark .text-\[\#1e293b\],
-html.ae-theme-dark .text-\[\#0f172a\],
-html.ae-theme-dark .text-\[\#223348\],
-html.ae-theme-dark .text-\[\#29384b\] {
-  color: #f1f5f9 !important;
+/* High-contrast crisp readable text */
+html.ae-theme-dark .text-black:not(.ae-quote-paper *),
+html.ae-theme-dark .text-slate-900:not(.ae-quote-paper *),
+html.ae-theme-dark .text-slate-800:not(.ae-quote-paper *),
+html.ae-theme-dark .text-gray-900:not(.ae-quote-paper *),
+html.ae-theme-dark .text-gray-800:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#111\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#111c2b\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#111a26\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#172433\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#182738\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#1b3044\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#1c2938\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#1e293b\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#202938\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#0f172a\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#0f2444\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#223348\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#26364b\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#29384b\]:not(.ae-quote-paper *) {
+  color: #f8fafc !important;
 }
 
-html.ae-theme-dark .text-\[\#334155\],
-html.ae-theme-dark .text-\[\#475569\],
-html.ae-theme-dark .text-\[\#5b697a\],
-html.ae-theme-dark .text-\[\#536275\] {
-  color: #cbd5e1 !important;
+html.ae-theme-dark .text-slate-700:not(.ae-quote-paper *),
+html.ae-theme-dark .text-slate-600:not(.ae-quote-paper *),
+html.ae-theme-dark .text-gray-700:not(.ae-quote-paper *),
+html.ae-theme-dark .text-gray-600:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#334155\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#475569\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#5b697a\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#536275\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#5e6b7b\]:not(.ae-quote-paper *) {
+  color: #e2e8f0 !important;
 }
 
-html.ae-theme-dark .text-\[\#64748b\],
-html.ae-theme-dark .text-\[\#718096\],
-html.ae-theme-dark .text-\[\#94a3b8\] {
-  color: #94a3b8 !important;
+html.ae-theme-dark .text-slate-500:not(.ae-quote-paper *),
+html.ae-theme-dark .text-slate-400:not(.ae-quote-paper *),
+html.ae-theme-dark .text-gray-500:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#64748b\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#718096\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#8792a1\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#94a3b8\]:not(.ae-quote-paper *) {
+  color: #b6c4d9 !important;
 }
 
+/* Accent text readability in dark mode */
+html.ae-theme-dark .text-\[\#1e3a8a\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#1d4ed8\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#1d4e89\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#315d96\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#1e40af\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-blue-900:not(.ae-quote-paper *),
+html.ae-theme-dark .text-blue-800:not(.ae-quote-paper *),
+html.ae-theme-dark .text-blue-700:not(.ae-quote-paper *) {
+  color: #93c5fd !important;
+}
+
+html.ae-theme-dark .text-emerald-800:not(.ae-quote-paper *),
+html.ae-theme-dark .text-emerald-700:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#15803d\]:not(.ae-quote-paper *) {
+  color: #6ee7b7 !important;
+}
+
+html.ae-theme-dark .text-amber-950:not(.ae-quote-paper *),
+html.ae-theme-dark .text-amber-900:not(.ae-quote-paper *),
+html.ae-theme-dark .text-amber-800:not(.ae-quote-paper *),
+html.ae-theme-dark .text-amber-700:not(.ae-quote-paper *) {
+  color: #fcd34d !important;
+}
+
+html.ae-theme-dark .text-rose-700:not(.ae-quote-paper *),
+html.ae-theme-dark .text-red-700:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#be123c\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#b91c1c\]:not(.ae-quote-paper *),
+html.ae-theme-dark .text-\[\#c03939\]:not(.ae-quote-paper *) {
+  color: #fda4af !important;
+}
+
+/* Inputs & selects */
 html.ae-theme-dark input:not(.ae-quote-paper *),
 html.ae-theme-dark select:not(.ae-quote-paper *),
 html.ae-theme-dark textarea:not(.ae-quote-paper *) {
-  background-color: #0d1626 !important;
-  color: #f1f5f9 !important;
-  border-color: #2a3e5e !important;
+  background-color: #0b1628 !important;
+  color: #f8fafc !important;
+  border-color: #31486d !important;
+}
+
+html.ae-theme-dark select option {
+  background-color: #0f1b2e;
+  color: #f8fafc;
 }
 
 html.ae-theme-dark input::placeholder,
 html.ae-theme-dark textarea::placeholder {
-  color: #64748b !important;
+  color: #8fa3bf !important;
+}
+
+html.ae-theme-dark th:not(.ae-quote-paper *) {
+  background-color: #0d192b !important;
+  color: #cbd5e1 !important;
+}
+
+html.ae-theme-dark td:not(.ae-quote-paper *) {
+  color: #e2e8f0;
 }
 
 html.ae-theme-dark tbody tr:hover:not(.ae-quote-paper *) {
-  background-color: #18263d !important;
-}
-
-html.ae-theme-dark .bg-\[\#eef5ff\] {
-  background-color: #102542 !important;
-  border-color: #1e4273 !important;
-  color: #93c5fd !important;
-}
-
-html.ae-theme-dark .bg-\[\#fff1f2\] {
-  background-color: #3a1420 !important;
-  border-color: #6b1d33 !important;
-  color: #fda4af !important;
+  background-color: #1b2f4d !important;
 }
 
 html.ae-theme-dark .ae-quote-paper {
