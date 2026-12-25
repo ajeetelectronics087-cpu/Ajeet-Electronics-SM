@@ -323,6 +323,215 @@ const PartyDropdownPicker: React.FC<{
   );
 };
 
+const BrandSearchDropdown: React.FC<{
+  category: ProductCategory;
+  options: string[];
+  value: string;
+  prefillOption?: string | null;
+  onChange: (value: string) => void;
+}> = ({ category, options, value, prefillOption = null, onChange }) => {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState(value);
+  const [isFiltering, setIsFiltering] = useState(false);
+  const [highlightIdx, setHighlightIdx] = useState(0);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setQuery(value);
+    setIsFiltering(false);
+  }, [value, category]);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+        setIsFiltering(false);
+        setQuery(value);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [value]);
+
+  const allItems = React.useMemo(() => {
+    const list: { value: string; label: string; badge?: string }[] = [];
+    if (prefillOption && !options.some((b) => b.toLowerCase() === prefillOption.toLowerCase())) {
+      list.push({ value: prefillOption, label: prefillOption, badge: 'Out of Stock SKU' });
+    }
+    for (const b of options) {
+      list.push({ value: b, label: b });
+    }
+    return list;
+  }, [options, prefillOption]);
+
+  const filteredItems = React.useMemo(() => {
+    if (!isFiltering) return allItems;
+    const q = query.trim().toLowerCase();
+    if (!q) return allItems;
+    return allItems.filter((item) => item.label.toLowerCase().includes(q));
+  }, [allItems, isFiltering, query]);
+
+  useEffect(() => {
+    setHighlightIdx(0);
+  }, [filteredItems.length, open]);
+
+  const selectBrand = (nextVal: string) => {
+    onChange(nextVal);
+    setQuery(nextVal);
+    setIsFiltering(false);
+    setOpen(false);
+  };
+
+  return (
+    <div ref={containerRef} className="relative">
+      <div className="relative">
+        <input
+          ref={inputRef}
+          type="text"
+          required
+          value={isFiltering ? query : value}
+          onFocus={() => {
+            setOpen(true);
+            setIsFiltering(false);
+          }}
+          onChange={(e) => {
+            const next = e.target.value;
+            setQuery(next);
+            setIsFiltering(true);
+            setOpen(true);
+            if (!next.trim() && value) {
+              onChange('');
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              setOpen(false);
+              setIsFiltering(false);
+              setQuery(value);
+            } else if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              if (!open) {
+                setOpen(true);
+              } else if (filteredItems.length > 0) {
+                setHighlightIdx((i) => (i + 1) % filteredItems.length);
+              }
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              if (open && filteredItems.length > 0) {
+                setHighlightIdx((i) => (i - 1 + filteredItems.length) % filteredItems.length);
+              }
+            } else if (e.key === 'Enter' && open) {
+              if (filteredItems.length > 0) {
+                e.preventDefault();
+                const picked = filteredItems[highlightIdx] || filteredItems[0];
+                selectBrand(picked.value);
+              } else {
+                e.preventDefault();
+              }
+            }
+          }}
+          placeholder={
+            allItems.length === 0
+              ? `No ${category} brands saved in Settings`
+              : `Search or select ${category} brand…`
+          }
+          autoComplete="off"
+          className="w-full rounded-[11px] border border-[#dfe5ed] bg-white py-2.5 pl-3 pr-14 text-sm text-[#1e293b]"
+        />
+        <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
+          {(value.length > 0 || (isFiltering && query.length > 0)) && (
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="Clear brand"
+              onClick={() => {
+                onChange('');
+                setQuery('');
+                setIsFiltering(true);
+                setOpen(true);
+                inputRef.current?.focus();
+              }}
+              className="flex h-6 w-6 items-center justify-center rounded-md text-xs font-bold text-[#64748b] hover:bg-slate-100 hover:text-[#1e293b]"
+            >
+              ×
+            </button>
+          )}
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Toggle brand dropdown"
+            onClick={() => {
+              setIsFiltering(false);
+              setQuery(value);
+              setOpen((prev) => {
+                const next = !prev;
+                if (next) inputRef.current?.focus();
+                return next;
+              });
+            }}
+            className="flex h-7 w-7 items-center justify-center rounded-md text-xs font-bold text-[#475569] hover:bg-slate-100 hover:text-[#1e293b]"
+          >
+            <span className={`inline-block transition-transform ${open ? 'rotate-180' : ''}`}>▾</span>
+          </button>
+        </div>
+      </div>
+
+      {open && (
+        <div className="absolute left-0 right-0 z-30 mt-1 overflow-hidden rounded-xl border border-[#cfdbe8] bg-white shadow-xl">
+          <div className="flex items-center justify-between border-b border-[#f1f5f9] bg-[#f8fafc] px-3 py-1.5 text-[11px] font-bold text-[#64748b]">
+            <span>Saved {category} Brands</span>
+            <span>{filteredItems.length} found</span>
+          </div>
+          <div className="max-h-56 divide-y divide-[#f1f5f9] overflow-y-auto">
+            {allItems.length === 0 ? (
+              <div className="px-3 py-3 text-center text-xs text-[#64748b]">
+                No {category} brands saved in Settings → Product &amp; Category.
+              </div>
+            ) : filteredItems.length === 0 ? (
+              <div className="px-3 py-3 text-center text-xs text-[#64748b]">
+                No matching {category} brand found for &ldquo;{query.trim()}&rdquo;.
+                <div className="mt-1 text-[11px] text-[#94a3b8]">
+                  Naya brand Settings → Product &amp; Category me save karein.
+                </div>
+              </div>
+            ) : (
+              filteredItems.map((item, idx) => {
+                const isSelected = value.trim().toLowerCase() === item.value.toLowerCase();
+                const isHighlighted = idx === highlightIdx;
+                return (
+                  <button
+                    key={item.value}
+                    type="button"
+                    onMouseEnter={() => setHighlightIdx(idx)}
+                    onClick={() => selectBrand(item.value)}
+                    className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
+                      isSelected
+                        ? 'bg-[#eff6ff] font-bold text-[#1d4ed8]'
+                        : isHighlighted
+                          ? 'bg-[#f8fafc] text-[#1e293b]'
+                          : 'text-[#1e293b] hover:bg-[#eff6ff]'
+                    }`}
+                  >
+                    <span className="truncate font-semibold">{item.label}</span>
+                    {item.badge ? (
+                      <span className="shrink-0 rounded-full bg-[#fef2f2] px-2 py-0.5 text-[10px] font-bold text-[#b91c1c]">
+                        {item.badge}
+                      </span>
+                    ) : isSelected ? (
+                      <span className="shrink-0 text-[11px] font-bold text-[#1d4ed8]">✓</span>
+                    ) : null}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
 const STANDARD_SPECS_BY_CATEGORY: Record<Exclude<ProductCategory, 'Other Item'>, string[]> = {
   'Solar Panel': [
     '330', '335', '340', '400', '440', '450', '500', '535', '540', '545', '550',
@@ -868,32 +1077,19 @@ export const InwardPage: React.FC<{
 
           <div>
             <label className="mb-1.5 block text-[13px] font-bold text-[#475569]">Brand *</label>
-            <select
-              required
+            <BrandSearchDropdown
+              category={cat}
+              options={configuredBrands}
               value={brand}
-              onChange={(e) => {
-                setBrand(e.target.value);
+              prefillOption={prefillBrandNotInSettings ? brand : null}
+              onChange={(nextBrand) => {
+                setBrand(nextBrand);
                 setSpec('');
                 setCustomSpecMode(false);
                 setTargetProductId(null);
                 onClearPrefill?.();
               }}
-              className="w-full rounded-[11px] border border-[#dfe5ed] bg-white px-3 py-2.5 text-sm"
-            >
-              <option value="">
-                {configuredBrands.length === 0
-                  ? `No ${cat} brands saved in Settings`
-                  : `Select ${cat} brand…`}
-              </option>
-              {prefillBrandNotInSettings && (
-                <option value={brand}>{brand} (Out of Stock SKU)</option>
-              )}
-              {configuredBrands.map((b) => (
-                <option key={b} value={b}>
-                  {b}
-                </option>
-              ))}
-            </select>
+            />
             <p className="m-0 mt-1 text-[11px] text-[#64748b]">
               Sirf {cat} ke saved brands dikhenge — naya brand Settings → Product &amp; Category me
               save karein.
