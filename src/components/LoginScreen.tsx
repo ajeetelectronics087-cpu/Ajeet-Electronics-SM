@@ -251,18 +251,15 @@ const SolarShowcasePanel: React.FC = () => {
       })}
 
       {/* Subtle Top Category Indicator */}
-      <div className="relative z-10 flex items-center justify-between px-9 pt-8 xl:px-11">
+      <div className="relative z-10 flex items-center px-9 pt-8 xl:px-11">
         <div className="flex items-center gap-2 text-[11.5px] font-semibold tracking-[0.14em] text-sky-100/90 uppercase">
           <activeSlide.Icon className="h-4 w-4 text-sky-300" aria-hidden="true" />
           <span>{activeSlide.eyebrow}</span>
         </div>
-        <div className="text-[12px] font-semibold tabular-nums text-white/75">
-          0{activeIndex + 1} / 0{SHOWCASE_SLIDES.length}
-        </div>
       </div>
 
-      {/* Bottom Anchored Editorial Band + Interactive Slide Controls */}
-      <div className="relative z-10 px-9 pb-9 pt-12 text-white xl:px-11 xl:pb-10">
+      {/* Bottom Anchored Editorial Band */}
+      <div className="relative z-10 px-9 pb-10 pt-12 text-white xl:px-11 xl:pb-12">
         <div
           key={activeSlide.id}
           className={prefersReducedMotion ? '' : 'ae-showcase-text-in'}
@@ -279,49 +276,6 @@ const SolarShowcasePanel: React.FC = () => {
           <div className="mt-3 text-[11.5px] font-medium tracking-[0.02em] text-sky-200/80">
             {activeSlide.specCaption}
           </div>
-        </div>
-
-        {/* Interactive Panels / Battery / Inverter Switcher Tabs */}
-        <div
-          role="tablist"
-          aria-label="Product showcase categories"
-          className="mt-6 grid grid-cols-3 gap-2.5 border-t border-white/15 pt-4"
-        >
-          {SHOWCASE_SLIDES.map((slide, idx) => {
-            const isActive = idx === activeIndex;
-            const TabIcon = slide.Icon;
-            return (
-              <button
-                key={slide.id}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => setActiveIndex(idx)}
-                className={`group relative flex flex-col items-start overflow-hidden rounded-lg px-2.5 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300 ${
-                  isActive
-                    ? 'bg-white/14 text-white'
-                    : 'bg-transparent text-white/65 hover:bg-white/[0.07] hover:text-white/95'
-                }`}
-              >
-                <span className="flex items-center gap-1.5 text-[12.5px] font-semibold whitespace-nowrap">
-                  <TabIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>{slide.tabLabel}</span>
-                </span>
-                <span className="relative mt-2 h-[2px] w-full overflow-hidden rounded-full bg-white/15">
-                  {isActive && (
-                    <span
-                      key={`${slide.id}-${isPaused ? 'paused' : 'play'}`}
-                      className={`block h-full w-full origin-left bg-gradient-to-r ${slide.accentBar} ${
-                        prefersReducedMotion || isPaused
-                          ? 'scale-x-100'
-                          : 'ae-showcase-progress'
-                      }`}
-                    />
-                  )}
-                </span>
-              </button>
-            );
-          })}
         </div>
       </div>
     </section>

@@ -1209,6 +1209,59 @@ export async function getProductById(productId: string): Promise<Product | null>
   return snap.exists() ? mapSafeProduct(snap.id, snap.data() as Omit<Product, 'id'>) : null;
 }
 
+const catProductsCache = new Map<string, { ts: number; items: Product[] }>();
+
+export async function fetchBranchCategoryProducts(opts: {
+  branch: BranchId;
+  category: ProductCategory;
+  refreshKey?: number;
+}): Promise<Product[]> {
+  const key = `${opts.branch}:${opts.category}:${opts.refreshKey ?? 0}`;
+  const cached = catProductsCache.get(key);
+  if (cached && Date.now() - cached.ts < 60_000) {
+    return cached.items;
+  }
+
+  const colRef = collection(db, 'products');
+  let docs;
+  try {
+    const snap = await getDocs(
+      query(
+        colRef,
+        where('branch', '==', opts.branch),
+        where('category', '==', opts.category),
+        limit(250)
+      )
+    );
+    docs = snap.docs;
+  } catch {
+    try {
+      const snap = await getDocs(query(colRef, where('branch', '==', opts.branch), limit(250)));
+      docs = snap.docs.filter((d) => d.data().category === opts.category);
+    } catch {
+      const snap = await getDocs(query(colRef, limit(250)));
+      docs = snap.docs.filter(
+        (d) =>
+          normalizeBranch(d.data().branch) === opts.branch && d.data().category === opts.category
+      );
+    }
+  }
+
+  const items = docs
+    .map((d) => mapSafeProduct(d.id, d.data() as Omit<Product, 'id'>))
+    .filter((p) => normalizeBranch(p.branch) === opts.branch && p.category === opts.category)
+    .sort((a, b) => {
+      const qa = Number(a.qty) || 0;
+      const qb = Number(b.qty) || 0;
+      if (qa === 0 && qb > 0) return -1;
+      if (qb === 0 && qa > 0) return 1;
+      return `${a.brand} ${a.spec}`.localeCompare(`${b.brand} ${b.spec}`);
+    });
+
+  catProductsCache.set(key, { ts: Date.now(), items });
+  return items;
+}
+
 export async function getCategoryTotalsSummary(opts: {
   branch: BranchId;
   category: ProductCategory;

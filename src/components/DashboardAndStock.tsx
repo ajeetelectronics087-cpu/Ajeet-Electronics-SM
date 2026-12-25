@@ -190,6 +190,7 @@ export const DashboardPage: React.FC<{
   companyName?: string;
   isAdmin?: boolean;
   onEditProduct?: (product: Product) => void;
+  onRestockProduct?: (product: Product) => void;
   onRefresh?: () => Promise<void>;
   onNavigate: (page: PageId) => void;
   onOpenCategory: (category: ProductCategory) => void;
@@ -204,6 +205,7 @@ export const DashboardPage: React.FC<{
   companyName = 'Ajeet Electronics',
   isAdmin = false,
   onEditProduct,
+  onRestockProduct,
   onNavigate,
   onOpenCategory,
   onOpenMetricPage,
@@ -1420,7 +1422,13 @@ export const DashboardPage: React.FC<{
                         </span>
                         <button
                           type="button"
-                          onClick={() => onNavigate('inward')}
+                          onClick={() => {
+                            if (onRestockProduct) {
+                              onRestockProduct(p);
+                            } else {
+                              onNavigate('inward');
+                            }
+                          }}
                           className="rounded-md bg-[#eff6ff] px-2 py-1 text-[11px] font-bold text-[#1d4ed8] hover:bg-[#dbeafe]"
                         >
                           Restock
@@ -1733,9 +1741,10 @@ const StockRow = React.memo<{
   meta?: ProductRowMeta;
   isAdmin: boolean;
   onOpenCategory?: (cat: ProductCategory) => void;
+  onRestockProduct?: (p: Product) => void;
   onEditProduct?: (p: Product) => void;
   onDeleteProduct: (p: Product) => void;
-}>(({ product: p, meta, isAdmin, onOpenCategory, onEditProduct, onDeleteProduct }) => (
+}>(({ product: p, meta, isAdmin, onOpenCategory, onRestockProduct, onEditProduct, onDeleteProduct }) => (
   <tr className="border-t border-[#f0f2f5] transition-colors duration-150 hover:bg-[#f5f8fd]">
     <td className="px-3 py-3 text-[12px] font-semibold text-[#315d96] whitespace-nowrap">
       {getBranchShortLabel(p.branch)}
@@ -1763,6 +1772,15 @@ const StockRow = React.memo<{
     <td className="px-3 py-3 text-[13px]">{statusBadge(p.qty)}</td>
     <td className="px-3 py-3 text-[13px] whitespace-nowrap">
       <div className="flex items-center gap-1.5">
+        {Number(p.qty) === 0 && onRestockProduct && (
+          <button
+            type="button"
+            onClick={() => onRestockProduct(p)}
+            className="rounded-lg bg-[#e8fbf3] px-2.5 py-1.5 text-xs font-bold text-[#15803d] hover:bg-[#d1fae5]"
+          >
+            Restock
+          </button>
+        )}
         {onOpenCategory && (
           <button
             type="button"
@@ -1806,6 +1824,7 @@ export const StockPage: React.FC<{
   branchFilter?: BranchFilter;
   onNavigate: (page: PageId) => void;
   onOpenCategory?: (category: ProductCategory) => void;
+  onRestockProduct?: (product: Product) => void;
   onEditProduct?: (product: Product) => void;
   onDeleteProduct: (product: Product) => void;
 }> = ({
@@ -1818,6 +1837,7 @@ export const StockPage: React.FC<{
   branchFilter = 'all',
   onNavigate,
   onOpenCategory,
+  onRestockProduct,
   onEditProduct,
   onDeleteProduct,
 }) => {
@@ -2058,6 +2078,7 @@ export const StockPage: React.FC<{
                   meta={metaMap.get(p.id)}
                   isAdmin={isAdmin}
                   onOpenCategory={onOpenCategory}
+                  onRestockProduct={onRestockProduct}
                   onEditProduct={onEditProduct}
                   onDeleteProduct={onDeleteProduct}
                 />

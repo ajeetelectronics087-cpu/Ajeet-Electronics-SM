@@ -216,6 +216,7 @@ export default function App() {
   const [activeCategory, setActiveCategory] = useState<ProductCategory>('Solar Panel');
   const [stockFilterCat, setStockFilterCat] = useState<string>('');
   const [stockQuickMode, setStockQuickMode] = useState<StockViewMode>('all');
+  const [inwardPrefillProduct, setInwardPrefillProduct] = useState<Product | null>(null);
   const [historyQuickFilter, setHistoryQuickFilter] = useState<HistoryQuickFilter>({
     type: '',
     category: '',
@@ -1619,13 +1620,22 @@ export default function App() {
 
     let stepPath = 'products:findByBrandAndSpec';
     try {
-      const existing = await findProductForInwardAggregation({
-        branch: targetBranch,
-        category: cleanCategory,
-        brand: cleanBrand,
-        model: cleanModel,
-        spec: cleanSpec,
-      });
+      let existing: Product | null = null;
+      if (payload.targetProductId) {
+        const direct = await getProductById(payload.targetProductId);
+        if (direct && normalizeBranch(direct.branch) === targetBranch) {
+          existing = direct;
+        }
+      }
+      if (!existing) {
+        existing = await findProductForInwardAggregation({
+          branch: targetBranch,
+          category: cleanCategory,
+          brand: cleanBrand,
+          model: cleanModel,
+          spec: cleanSpec,
+        });
+      }
       stepPath = 'vendors:findByName';
       const existingVendor = await findVendorByExactName(targetBranch, cleanVendor);
 
@@ -3745,6 +3755,10 @@ export default function App() {
                   }}
                   onOpenMetricPage={handleOpenDashboardMetric}
                   onEditProduct={isAdmin ? setEditingProduct : undefined}
+                  onRestockProduct={(prod) => {
+                    setInwardPrefillProduct(prod);
+                    showPage('inward');
+                  }}
                 />
               )}
 
@@ -3773,6 +3787,10 @@ export default function App() {
                   onOpenCategory={(cat) => {
                     setActiveCategory(cat);
                     showPage('categoryDetails');
+                  }}
+                  onRestockProduct={(prod) => {
+                    setInwardPrefillProduct(prod);
+                    showPage('inward');
                   }}
                   onEditProduct={isAdmin ? setEditingProduct : undefined}
                   onDeleteProduct={confirmDeleteProduct}
@@ -3828,6 +3846,9 @@ export default function App() {
                     defaultBranch={defaultEntryBranch}
                     refreshTrigger={dataVersion}
                     brands={appSettings.products.brands}
+                    units={appSettings.products.units}
+                    prefillProduct={inwardPrefillProduct}
+                    onClearPrefill={() => setInwardPrefillProduct(null)}
                     onSaveInward={handleSaveInward}
                     onBulkResult={(title, lines) => setInfoModal({ open: true, title, lines })}
                     onNotify={notify}

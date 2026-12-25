@@ -13,12 +13,13 @@ import {
   clampStr,
   getBranchLabel,
   normalizeBranch,
+  normalizeSpecForMatch,
   todayISO,
 } from '../types/inventory';
 import { formatFirestoreWriteError } from '../firebase';
 import { DEFAULT_APP_SETTINGS } from '../types/settings';
 import {
-  fetchDistinctBranchBrands,
+  fetchBranchCategoryProducts,
   findProductByKey,
   findProductForInwardAggregation,
   searchBranchVendors,
@@ -41,6 +42,7 @@ export interface InwardPayload {
   remarks?: string;
   amount?: number;
   paymentStatus?: PaymentStatus;
+  targetProductId?: string;
 }
 
 export interface OutwardPayload {
@@ -321,198 +323,37 @@ const PartyDropdownPicker: React.FC<{
   );
 };
 
-const BrandDropdownPicker: React.FC<{
-  branch: BranchId;
-  value: string;
-  onChange: (value: string) => void;
-  configuredBrands: string[];
-  refreshTrigger?: number;
-  placeholder?: string;
-  inputClassName?: string;
-}> = ({
-  branch,
-  value,
-  onChange,
-  configuredBrands,
-  refreshTrigger = 0,
-  placeholder = 'Select or type brand...',
-  inputClassName = 'w-full rounded-[11px] border border-[#dfe5ed] bg-white py-2.5 pl-3 pr-14 text-sm',
-}) => {
-  const [open, setOpen] = useState(false);
-  const [branchBrands, setBranchBrands] = useState<string[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [showAll, setShowAll] = useState(false);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    void fetchDistinctBranchBrands(branch, refreshTrigger)
-      .then((list) => {
-        if (!cancelled) setBranchBrands(list);
-      })
-      .catch(() => {
-        if (!cancelled) setBranchBrands([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [branch, refreshTrigger]);
-
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-        setShowAll(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  const allBrandsMap = new Map<string, string>();
-  for (const b of configuredBrands) {
-    const clean = b.trim();
-    if (clean && !allBrandsMap.has(clean.toLowerCase())) {
-      allBrandsMap.set(clean.toLowerCase(), clean);
-    }
-  }
-  for (const b of branchBrands) {
-    const clean = b.trim();
-    if (clean && !allBrandsMap.has(clean.toLowerCase())) {
-      allBrandsMap.set(clean.toLowerCase(), clean);
-    }
-  }
-  const allBrands = Array.from(allBrandsMap.values()).sort((a, b) => a.localeCompare(b));
-
-  const trimmed = value.trim();
-  const q = showAll ? '' : trimmed.toLowerCase();
-  const filteredBrands = q
-    ? allBrands.filter((b) => b.toLowerCase().includes(q))
-    : allBrands;
-  const hasExactMatch =
-    trimmed.length > 0 && allBrands.some((b) => b.toLowerCase() === trimmed.toLowerCase());
-
-  return (
-    <div ref={containerRef} className="relative">
-      <div className="relative">
-        <input
-          required
-          maxLength={BLUEPRINT_LIMITS.BRAND_MAX}
-          value={value}
-          onFocus={() => setOpen(true)}
-          onChange={(e) => {
-            setShowAll(false);
-            onChange(e.target.value);
-            setOpen(true);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              setOpen(false);
-              setShowAll(false);
-            } else if (e.key === 'ArrowDown') {
-              setOpen(true);
-            }
-          }}
-          placeholder={placeholder}
-          autoComplete="off"
-          className={inputClassName}
-        />
-        <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
-          {value.length > 0 && (
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-label="Clear brand"
-              onClick={() => {
-                onChange('');
-                setShowAll(true);
-                setOpen(true);
-              }}
-              className="flex h-6 w-6 items-center justify-center rounded-md text-xs font-bold text-[#64748b] hover:bg-slate-100 hover:text-[#1e293b]"
-            >
-              ×
-            </button>
-          )}
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-label="Toggle brand dropdown"
-            onClick={() => {
-              setShowAll((prev) => (open ? false : value.trim().length > 0 ? true : prev));
-              setOpen((v) => !v);
-            }}
-            className="flex h-7 w-7 items-center justify-center rounded-md text-xs font-bold text-[#475569] hover:bg-slate-100 hover:text-[#1e293b]"
-          >
-            <span className={`inline-block transition-transform ${open ? 'rotate-180' : ''}`}>▾</span>
-          </button>
-        </div>
-      </div>
-
-      {open && (
-        <div className="absolute left-0 right-0 z-30 mt-1 overflow-hidden rounded-xl border border-[#cfdbe8] bg-white shadow-xl">
-          <div className="flex items-center justify-between border-b border-[#f1f5f9] bg-[#f8fafc] px-3 py-1.5 text-[11px] font-bold text-[#64748b]">
-            <span>Available Brands</span>
-            <span>{loading ? 'Loading…' : `${filteredBrands.length} found`}</span>
-          </div>
-          <div className="max-h-60 overflow-y-auto divide-y divide-[#f1f5f9]">
-            {trimmed && !hasExactMatch && (
-              <button
-                type="button"
-                onClick={() => {
-                  onChange(trimmed);
-                  setOpen(false);
-                  setShowAll(false);
-                }}
-                className="flex w-full items-center justify-between gap-2 bg-[#f0f7ff] px-3 py-2 text-left text-xs font-semibold text-[#1d4ed8] hover:bg-[#e0efff]"
-              >
-                <span className="truncate">+ Use &ldquo;{trimmed}&rdquo; (New Brand)</span>
-                <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-[#1d4ed8]">
-                  New
-                </span>
-              </button>
-            )}
-
-            {filteredBrands.length === 0 ? (
-              <div className="px-3 py-3 text-center text-xs text-[#64748b]">
-                No matching brands — type to add a new brand.
-              </div>
-            ) : (
-              filteredBrands.map((b) => {
-                const selected = trimmed.toLowerCase() === b.toLowerCase();
-                return (
-                  <button
-                    key={b}
-                    type="button"
-                    onClick={() => {
-                      onChange(b);
-                      setOpen(false);
-                      setShowAll(false);
-                    }}
-                    className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition hover:bg-[#eff6ff] ${
-                      selected ? 'bg-[#eff6ff] font-bold text-[#1d4ed8]' : 'text-[#1e293b]'
-                    }`}
-                  >
-                    <span className="truncate font-semibold">{b}</span>
-                  </button>
-                );
-              })
-            )}
-          </div>
-        </div>
-      )}
-    </div>
-  );
+const STANDARD_SPECS_BY_CATEGORY: Record<Exclude<ProductCategory, 'Other Item'>, string[]> = {
+  'Solar Panel': [
+    '330', '335', '340', '400', '440', '450', '500', '535', '540', '545', '550',
+    '555', '560', '570', '575', '580', '585', '590', '600', '610', '620', '630',
+    '650', '700',
+  ],
+  Inverter: [
+    '1', '2', '3', '3.3', '4', '5', '6', '7.5', '8', '10', '12', '15', '20', '25', '30', '50',
+  ],
+  Battery: [
+    '40', '80', '100', '120', '135', '150', '160', '165', '180', '200', '220', '240',
+  ],
 };
+
+function formatSpecOptionLabel(cat: ProductCategory, rawSpec: string): string {
+  const s = rawSpec.trim();
+  if (!s) return s;
+  if (cat === 'Solar Panel') return /\bw/i.test(s) ? s : `${s} W`;
+  if (cat === 'Inverter') return /\bk(w|va)/i.test(s) ? s : `${s} kW`;
+  if (cat === 'Battery') return /\bah/i.test(s) ? s : `${s} Ah`;
+  return s;
+}
 
 export const InwardPage: React.FC<{
   isAdmin: boolean;
   defaultBranch: BranchId;
   refreshTrigger?: number;
   brands?: string[];
+  units?: string[];
+  prefillProduct?: Product | null;
+  onClearPrefill?: () => void;
   onSaveInward: (payload: InwardPayload) => Promise<boolean | void>;
   onBulkResult: (title: string, lines: string[]) => void;
   onNotify: (msg: string) => void;
@@ -521,6 +362,9 @@ export const InwardPage: React.FC<{
   defaultBranch,
   refreshTrigger = 0,
   brands = DEFAULT_APP_SETTINGS.products.brands,
+  units = DEFAULT_APP_SETTINGS.products.units,
+  prefillProduct = null,
+  onClearPrefill,
   onSaveInward,
   onBulkResult,
   onNotify,
@@ -530,6 +374,8 @@ export const InwardPage: React.FC<{
   const [brand, setBrand] = useState('');
   const [model, setModel] = useState('');
   const [spec, setSpec] = useState('');
+  const [customSpecMode, setCustomSpecMode] = useState(false);
+  const [targetProductId, setTargetProductId] = useState<string | null>(null);
   const [qty, setQty] = useState('');
   const [amountText, setAmountText] = useState('');
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('Paid');
@@ -540,7 +386,118 @@ export const InwardPage: React.FC<{
   const [entryType, setEntryType] = useState<'normal' | 'replacement'>('normal');
   const [saving, setSaving] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [catProducts, setCatProducts] = useState<Product[]>([]);
   const bulkInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Deduplicated brands strictly from Settings → Product & Category
+  const configuredBrands = React.useMemo(() => {
+    const map = new Map<string, string>();
+    for (const raw of brands) {
+      const clean = raw.trim();
+      if (clean && !map.has(clean.toLowerCase())) {
+        map.set(clean.toLowerCase(), clean);
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+  }, [brands]);
+
+  // Apply external Restock prefill (from Dashboard Alert Center / Stock table)
+  useEffect(() => {
+    if (!prefillProduct) return;
+    setCat(prefillProduct.category);
+    setBrand(prefillProduct.brand || '');
+    setModel(prefillProduct.model || '');
+    setSpec(prefillProduct.spec || '');
+    setCustomSpecMode(false);
+    setTargetProductId(prefillProduct.id);
+    setQty('');
+  }, [prefillProduct]);
+
+  // Fetch branch+category products (including out-of-stock) for Wattage dropdown & Quick Restock
+  useEffect(() => {
+    let cancelled = false;
+    void fetchBranchCategoryProducts({ branch, category: cat, refreshKey: refreshTrigger })
+      .then((list) => {
+        if (!cancelled) setCatProducts(list);
+      })
+      .catch(() => {
+        if (!cancelled) setCatProducts([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [branch, cat, refreshTrigger]);
+
+  const outOfStockInCat = React.useMemo(
+    () => catProducts.filter((p) => (Number(p.qty) || 0) === 0),
+    [catProducts]
+  );
+
+  // Build clean deduplicated Wattage / Rating dropdown options:
+  // saved products for selected Brand (or Category) first (marking Out of Stock), then standard presets
+  const specOptions = React.useMemo(() => {
+    const seen = new Map<string, { value: string; label: string; isSaved: boolean; qty?: number }>();
+    const normSelectedBrand = brand.trim().toLowerCase();
+
+    // Prioritize matching brand's existing products (especially out of stock)
+    const relevantSaved = normSelectedBrand
+      ? catProducts.filter((p) => p.brand.trim().toLowerCase() === normSelectedBrand)
+      : catProducts;
+
+    for (const p of relevantSaved) {
+      const raw = (p.spec || '').trim();
+      if (!raw) continue;
+      const key = normalizeSpecForMatch(cat, raw) || raw.toLowerCase();
+      const qVal = Number(p.qty) || 0;
+      const existing = seen.get(key);
+      if (!existing) {
+        seen.set(key, {
+          value: raw,
+          label: `${formatSpecOptionLabel(cat, raw)} — ${qVal === 0 ? 'Out of Stock (0)' : `${qVal} in stock`}`,
+          isSaved: true,
+          qty: qVal,
+        });
+      } else if (existing.isSaved) {
+        // Keep Out of Stock flag visible if any matching SKU is zero, else sum display
+        const nextQty = (existing.qty || 0) + qVal;
+        seen.set(key, {
+          ...existing,
+          qty: nextQty,
+          label: `${formatSpecOptionLabel(cat, existing.value)} — ${nextQty === 0 ? 'Out of Stock (0)' : `${nextQty} in stock`}`,
+        });
+      }
+    }
+
+    // Add standard presets for the category
+    const presets = cat === 'Other Item' ? units : STANDARD_SPECS_BY_CATEGORY[cat];
+    for (const preset of presets) {
+      const raw = preset.trim();
+      if (!raw) continue;
+      const key = normalizeSpecForMatch(cat, raw) || raw.toLowerCase();
+      if (!seen.has(key)) {
+        seen.set(key, {
+          value: raw,
+          label: formatSpecOptionLabel(cat, raw),
+          isSaved: false,
+        });
+      }
+    }
+
+    // Ensure currently selected/prefilled spec is always represented
+    const trimmedCurrent = spec.trim();
+    if (trimmedCurrent && !customSpecMode) {
+      const key = normalizeSpecForMatch(cat, trimmedCurrent) || trimmedCurrent.toLowerCase();
+      if (!seen.has(key)) {
+        seen.set(key, {
+          value: trimmedCurrent,
+          label: formatSpecOptionLabel(cat, trimmedCurrent),
+          isSaved: true,
+        });
+      }
+    }
+
+    return Array.from(seen.values());
+  }, [cat, catProducts, brand, units, spec, customSpecMode]);
 
   const specLabel =
     cat === 'Inverter'
@@ -554,11 +511,20 @@ export const InwardPage: React.FC<{
   const trackSerials = cat === 'Inverter' || cat === 'Battery';
 
   const [matchedStock, setMatchedStock] = useState<Product | null>(null);
-  const debouncedBrand = useDebouncedValue(brand, 250);
-  const debouncedModel = useDebouncedValue(model, 250);
-  const debouncedSpec = useDebouncedValue(spec, 250);
+  const debouncedBrand = useDebouncedValue(brand, 200);
+  const debouncedModel = useDebouncedValue(model, 200);
+  const debouncedSpec = useDebouncedValue(spec, 200);
 
   useEffect(() => {
+    if (targetProductId) {
+      const directHit =
+        catProducts.find((p) => p.id === targetProductId) ||
+        (prefillProduct?.id === targetProductId ? prefillProduct : null);
+      if (directHit) {
+        setMatchedStock(directHit);
+        return;
+      }
+    }
     const cleanB = debouncedBrand.trim();
     if (!cleanB || (!debouncedSpec.trim() && !debouncedModel.trim())) {
       setMatchedStock(null);
@@ -581,7 +547,31 @@ export const InwardPage: React.FC<{
     return () => {
       cancelled = true;
     };
-  }, [branch, cat, debouncedBrand, debouncedModel, debouncedSpec, refreshTrigger]);
+  }, [branch, cat, debouncedBrand, debouncedModel, debouncedSpec, refreshTrigger, targetProductId, catProducts, prefillProduct]);
+
+  // Helper to check if a brand is allowed (configured in Settings OR locked by an active Restock prefill)
+  const prefillBrandNotInSettings =
+    Boolean(targetProductId) &&
+    brand.trim().length > 0 &&
+    !configuredBrands.some((b) => b.toLowerCase() === brand.trim().toLowerCase());
+
+  const resetForm = () => {
+    setBrand('');
+    setModel('');
+    setSpec('');
+    setCustomSpecMode(false);
+    setTargetProductId(null);
+    setMatchedStock(null);
+    setQty('');
+    setAmountText('');
+    setPaymentStatus('Paid');
+    setVendor('');
+    setDate(todayISO());
+    setInvoice('');
+    setSerialsText('');
+    setEntryType('normal');
+    onClearPrefill?.();
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -596,6 +586,14 @@ export const InwardPage: React.FC<{
     const cleanVendor = clampStr(vendor, BLUEPRINT_LIMITS.PARTY_MAX);
     if (!cleanBrand || !cleanVendor) {
       onNotify('Brand and Vendor/Supplier are required');
+      return;
+    }
+
+    const brandIsConfigured = configuredBrands.some(
+      (b) => b.toLowerCase() === cleanBrand.toLowerCase()
+    );
+    if (!brandIsConfigured && !targetProductId) {
+      onNotify('Naya brand add karne ke liye pehle Settings → Product & Category me save karein.');
       return;
     }
 
@@ -621,14 +619,17 @@ export const InwardPage: React.FC<{
 
     setSaving(true);
     try {
+      const resolvedTargetId = targetProductId || matchedStock?.id || undefined;
       if (serials.length > 0) {
-        const existing = await findProductForInwardAggregation({
-          category: cat,
-          brand: cleanBrand,
-          model: cleanModel,
-          spec: cleanSpec,
-          branch,
-        });
+        const existing =
+          (resolvedTargetId && catProducts.find((p) => p.id === resolvedTargetId)) ||
+          (await findProductForInwardAggregation({
+            category: cat,
+            brand: cleanBrand,
+            model: cleanModel,
+            spec: cleanSpec,
+            branch,
+          }));
         if (existing) {
           const existingSerials = Array.isArray(existing.serials) ? existing.serials : [];
           if (existingSerials.length + serials.length > BLUEPRINT_LIMITS.SERIALS_MAX_COUNT) {
@@ -654,20 +655,11 @@ export const InwardPage: React.FC<{
         invoice: clampStr(invoice, 120),
         serials,
         replacement: cat === 'Battery' && entryType === 'replacement',
+        ...(resolvedTargetId ? { targetProductId: resolvedTargetId } : {}),
         ...(cleanAmount > 0 ? { amount: cleanAmount, paymentStatus } : {}),
       });
       if (saved === false) return;
-      setBrand('');
-      setModel('');
-      setSpec('');
-      setQty('');
-      setAmountText('');
-      setPaymentStatus('Paid');
-      setVendor('');
-      setDate(todayISO());
-      setInvoice('');
-      setSerialsText('');
-      setEntryType('normal');
+      resetForm();
     } catch (err) {
       onNotify(formatFirestoreWriteError(err));
     } finally {
@@ -846,6 +838,63 @@ export const InwardPage: React.FC<{
       </div>
 
       <form onSubmit={handleSubmit}>
+        {outOfStockInCat.length > 0 && (
+          <div className="mb-4 rounded-[12px] border border-[#fecaca] bg-[#fef2f2] p-3.5">
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[12.5px] font-bold text-[#991b1b]">
+                Out of Stock {cat} — Direct Restock ({outOfStockInCat.length})
+              </span>
+              {targetProductId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTargetProductId(null);
+                    setMatchedStock(null);
+                    onClearPrefill?.();
+                  }}
+                  className="text-[11.5px] font-bold text-[#1d4ed8] hover:underline"
+                >
+                  Clear Selection
+                </button>
+              )}
+            </div>
+            <select
+              value={targetProductId || ''}
+              onChange={(e) => {
+                const pickedId = e.target.value;
+                if (!pickedId) {
+                  setTargetProductId(null);
+                  setMatchedStock(null);
+                  onClearPrefill?.();
+                  return;
+                }
+                const prod = outOfStockInCat.find((p) => p.id === pickedId);
+                if (!prod) return;
+                setTargetProductId(prod.id);
+                setBrand(prod.brand || '');
+                setModel(prod.model || '');
+                setSpec(prod.spec || '');
+                setCustomSpecMode(false);
+                setMatchedStock(prod);
+              }}
+              className="w-full rounded-[10px] border border-[#fca5a5] bg-white px-3 py-2 text-[13px] font-medium text-[#0f172a]"
+            >
+              <option value="">
+                Select an Out of Stock {cat} to add stock back into it…
+              </option>
+              {outOfStockInCat.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {buildProductLabel(p)} — Out of Stock (0 left)
+                </option>
+              ))}
+            </select>
+            <p className="m-0 mt-1.5 text-[11.5px] text-[#7f1d1d]">
+              Out of Stock item select karne par naya alag product nahi banega — stock seedha usi
+              item me add hoga.
+            </p>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <label className="mb-1.5 block text-[13px] font-bold text-[#475569]">
@@ -863,7 +912,14 @@ export const InwardPage: React.FC<{
             <select
               required
               value={cat}
-              onChange={(e) => setCat(e.target.value as ProductCategory)}
+              onChange={(e) => {
+                setCat(e.target.value as ProductCategory);
+                setSpec('');
+                setCustomSpecMode(false);
+                setTargetProductId(null);
+                setMatchedStock(null);
+                onClearPrefill?.();
+              }}
               className="w-full rounded-[11px] border border-[#dfe5ed] bg-white px-3 py-2.5 text-sm"
             >
               {CATEGORIES.map((c) => (
@@ -874,15 +930,29 @@ export const InwardPage: React.FC<{
 
           <div>
             <label className="mb-1.5 block text-[13px] font-bold text-[#475569]">Brand *</label>
-            <BrandDropdownPicker
-              branch={branch}
+            <select
+              required
               value={brand}
-              onChange={setBrand}
-              configuredBrands={brands}
-              refreshTrigger={refreshTrigger}
-              placeholder="Select or type brand (e.g. Waaree, Luminous)"
-              inputClassName="w-full rounded-[11px] border border-[#dfe5ed] bg-white py-2.5 pl-3 pr-14 text-sm"
-            />
+              onChange={(e) => {
+                setBrand(e.target.value);
+                setTargetProductId(null);
+                onClearPrefill?.();
+              }}
+              className="w-full rounded-[11px] border border-[#dfe5ed] bg-white px-3 py-2.5 text-sm"
+            >
+              <option value="">Select saved brand…</option>
+              {prefillBrandNotInSettings && (
+                <option value={brand}>{brand} (Out of Stock SKU)</option>
+              )}
+              {configuredBrands.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
+            <p className="m-0 mt-1 text-[11px] text-[#64748b]">
+              Naya brand add karne ke liye Settings → Product &amp; Category me save karein.
+            </p>
           </div>
 
           <div>
@@ -892,7 +962,10 @@ export const InwardPage: React.FC<{
             <input
               maxLength={BLUEPRINT_LIMITS.MODEL_MAX}
               value={model}
-              onChange={(e) => setModel(e.target.value)}
+              onChange={(e) => {
+                setModel(e.target.value);
+                setTargetProductId(null);
+              }}
               placeholder="Model name"
               className="w-full rounded-[11px] border border-[#dfe5ed] px-3 py-2.5 text-sm"
             />
@@ -900,13 +973,48 @@ export const InwardPage: React.FC<{
 
           <div>
             <label className="mb-1.5 block text-[13px] font-bold text-[#475569]">{specLabel}</label>
-            <input
-              maxLength={BLUEPRINT_LIMITS.SPEC_MAX}
-              value={spec}
-              onChange={(e) => setSpec(e.target.value)}
-              placeholder={cat === 'Solar Panel' ? 'e.g. 550' : ''}
-              className="w-full rounded-[11px] border border-[#dfe5ed] px-3 py-2.5 text-sm"
-            />
+            <select
+              value={customSpecMode ? '__custom__' : spec}
+              onChange={(e) => {
+                const v = e.target.value;
+                setTargetProductId(null);
+                if (v === '__custom__') {
+                  setCustomSpecMode(true);
+                  setSpec('');
+                } else {
+                  setCustomSpecMode(false);
+                  setSpec(v);
+                }
+              }}
+              className="w-full rounded-[11px] border border-[#dfe5ed] bg-white px-3 py-2.5 text-sm"
+            >
+              <option value="">
+                Select {specLabel}…
+              </option>
+              {specOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+              <option value="__custom__">Other (Enter manually)…</option>
+            </select>
+            {customSpecMode && (
+              <input
+                maxLength={BLUEPRINT_LIMITS.SPEC_MAX}
+                value={spec}
+                onChange={(e) => setSpec(e.target.value)}
+                placeholder={
+                  cat === 'Solar Panel'
+                    ? 'Enter wattage e.g. 565'
+                    : cat === 'Inverter'
+                      ? 'Enter kW e.g. 6.5'
+                      : cat === 'Battery'
+                        ? 'Enter Ah e.g. 160'
+                        : 'Enter unit / spec'
+                }
+                className="mt-2 w-full rounded-[11px] border border-[#dfe5ed] px-3 py-2 text-sm"
+              />
+            )}
           </div>
 
           <div>
@@ -1023,21 +1131,49 @@ export const InwardPage: React.FC<{
         </div>
 
         {matchedStock && (
-          <div className="mt-3 rounded-[10px] border border-[#cde0fa] bg-[#f4f8ff] px-3.5 py-2 text-[12.5px] font-medium text-[#1e3a5f]">
-            Existing stock matched for <strong>{buildProductLabel(matchedStock)}</strong>:{' '}
-            <span className="font-bold tabular-nums">{matchedStock.qty} units</span>
-            {Number(qty) > 0 && (
+          <div
+            className={`mt-3 rounded-[10px] border px-3.5 py-2.5 text-[12.5px] font-medium ${
+              Number(matchedStock.qty) === 0
+                ? 'border-[#fca5a5] bg-[#fef2f2] text-[#991b1b]'
+                : 'border-[#cde0fa] bg-[#f4f8ff] text-[#1e3a5f]'
+            }`}
+          >
+            {Number(matchedStock.qty) === 0 ? (
               <>
-                {' '}
-                → Total after save:{' '}
-                <span className="font-bold tabular-nums text-[#15803d]">
-                  {matchedStock.qty + Number(qty)} units
+                <strong>Out of Stock</strong> item matched:{' '}
+                <strong>{buildProductLabel(matchedStock)}</strong> (
+                <span className="font-bold tabular-nums">0 left</span>)
+                {Number(qty) > 0 && (
+                  <>
+                    {' '}
+                    → New stock isi product me add hoga:{' '}
+                    <span className="font-bold tabular-nums text-[#15803d]">
+                      {Number(qty)} units
+                    </span>
+                  </>
+                )}
+                <span className="ml-1.5 text-[11.5px] opacity-85">
+                  (Alag duplicate SKU nahi banega · History date-wise save hogi)
+                </span>
+              </>
+            ) : (
+              <>
+                Existing stock matched for <strong>{buildProductLabel(matchedStock)}</strong>:{' '}
+                <span className="font-bold tabular-nums">{matchedStock.qty} units</span>
+                {Number(qty) > 0 && (
+                  <>
+                    {' '}
+                    → Total after save:{' '}
+                    <span className="font-bold tabular-nums text-[#15803d]">
+                      {matchedStock.qty + Number(qty)} units
+                    </span>
+                  </>
+                )}
+                <span className="ml-1.5 text-[11.5px] text-[#475569]">
+                  (History me date-wise entry alag se save hogi)
                 </span>
               </>
             )}
-            <span className="ml-1.5 text-[11.5px] text-[#475569]">
-              (History me date-wise entry alag se save hogi)
-            </span>
           </div>
         )}
 
@@ -1047,23 +1183,15 @@ export const InwardPage: React.FC<{
             disabled={saving}
             className="rounded-[10px] bg-[#347ee8] px-4 py-2.5 text-sm font-bold text-white shadow"
           >
-            {saving ? 'Saving…' : 'Save Inward'}
+            {saving
+              ? 'Saving…'
+              : matchedStock && Number(matchedStock.qty) === 0
+                ? 'Restock Item (Save Inward)'
+                : 'Save Inward'}
           </button>
           <button
             type="button"
-            onClick={() => {
-              setBrand('');
-              setModel('');
-              setSpec('');
-              setQty('');
-              setAmountText('');
-              setPaymentStatus('Paid');
-              setVendor('');
-              setDate(todayISO());
-              setInvoice('');
-              setSerialsText('');
-              setEntryType('normal');
-            }}
+            onClick={resetForm}
             className="rounded-[10px] bg-[#e9eef7] px-4 py-2.5 text-sm font-bold text-[#26364b]"
           >
             Clear
