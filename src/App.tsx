@@ -83,6 +83,7 @@ import {
   fetchAllCollectionChunked,
   findDuplicateHistoryEntry,
   findProductByKey,
+  findProductForInwardAggregation,
   findVendorByExactName,
   getProductById,
   normalizeStatsForToday,
@@ -1616,9 +1617,15 @@ export default function App() {
     }
     txInFlightRef.current.add(lockKey);
 
-    let stepPath = 'products:findByKey';
+    let stepPath = 'products:findByBrandAndSpec';
     try {
-      const existing = await findProductByKey(targetBranch, key);
+      const existing = await findProductForInwardAggregation({
+        branch: targetBranch,
+        category: cleanCategory,
+        brand: cleanBrand,
+        model: cleanModel,
+        spec: cleanSpec,
+      });
       stepPath = 'vendors:findByName';
       const existingVendor = await findVendorByExactName(targetBranch, cleanVendor);
 
@@ -3820,6 +3827,7 @@ export default function App() {
                     isAdmin={isAdmin}
                     defaultBranch={defaultEntryBranch}
                     refreshTrigger={dataVersion}
+                    brands={appSettings.products.brands}
                     onSaveInward={handleSaveInward}
                     onBulkResult={(title, lines) => setInfoModal({ open: true, title, lines })}
                     onNotify={notify}

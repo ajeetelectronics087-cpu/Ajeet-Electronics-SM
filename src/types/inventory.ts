@@ -385,6 +385,47 @@ export function maskEmailAddress(email: string): string {
   return `${local.slice(0, 2)}${'*'.repeat(Math.min(5, Math.max(3, local.length - 2)))}@${domain}`;
 }
 
+export function normalizeSpecForMatch(
+  category: ProductCategory,
+  rawSpec?: string | null
+): string {
+  let clean = String(rawSpec ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+  if (!clean) return '';
+
+  if (category === 'Solar Panel') {
+    clean = clean.replace(/\s*(watts?|wp|w)$/i, '').trim();
+    // Collapse decimal trailing zeros like "550.0" -> "550"
+    if (/^\d+(\.\d+)?$/.test(clean)) {
+      clean = String(Number(clean));
+    }
+    return clean;
+  }
+
+  if (category === 'Battery') {
+    clean = clean.replace(/\s*(amp(?:ere)?s?|ah)$/i, '').trim();
+    if (/^\d+(\.\d+)?$/.test(clean)) {
+      clean = String(Number(clean));
+    }
+    return clean;
+  }
+
+  if (category === 'Inverter') {
+    if (/\bkva\b/i.test(clean)) {
+      return clean.replace(/\s*kva$/i, 'kva').trim();
+    }
+    clean = clean.replace(/\s*(kilowatts?|kw)$/i, '').trim();
+    if (/^\d+(\.\d+)?$/.test(clean)) {
+      clean = `${Number(clean)}kw`;
+    }
+    return clean;
+  }
+
+  return clean;
+}
+
 export function buildProductKey(p: {
   category: ProductCategory;
   brand: string;

@@ -16,8 +16,11 @@ import {
   todayISO,
 } from '../types/inventory';
 import { formatFirestoreWriteError } from '../firebase';
+import { DEFAULT_APP_SETTINGS } from '../types/settings';
 import {
+  fetchDistinctBranchBrands,
   findProductByKey,
+  findProductForInwardAggregation,
   searchBranchVendors,
   searchInStockProducts,
 } from '../services/firestoreQueries';
@@ -318,14 +321,210 @@ const PartyDropdownPicker: React.FC<{
   );
 };
 
+const BrandDropdownPicker: React.FC<{
+  branch: BranchId;
+  value: string;
+  onChange: (value: string) => void;
+  configuredBrands: string[];
+  refreshTrigger?: number;
+  placeholder?: string;
+  inputClassName?: string;
+}> = ({
+  branch,
+  value,
+  onChange,
+  configuredBrands,
+  refreshTrigger = 0,
+  placeholder = 'Select or type brand...',
+  inputClassName = 'w-full rounded-[11px] border border-[#dfe5ed] bg-white py-2.5 pl-3 pr-14 text-sm',
+}) => {
+  const [open, setOpen] = useState(false);
+  const [branchBrands, setBranchBrands] = useState<string[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    void fetchDistinctBranchBrands(branch, refreshTrigger)
+      .then((list) => {
+        if (!cancelled) setBranchBrands(list);
+      })
+      .catch(() => {
+        if (!cancelled) setBranchBrands([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [branch, refreshTrigger]);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+        setShowAll(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const allBrandsMap = new Map<string, string>();
+  for (const b of configuredBrands) {
+    const clean = b.trim();
+    if (clean && !allBrandsMap.has(clean.toLowerCase())) {
+      allBrandsMap.set(clean.toLowerCase(), clean);
+    }
+  }
+  for (const b of branchBrands) {
+    const clean = b.trim();
+    if (clean && !allBrandsMap.has(clean.toLowerCase())) {
+      allBrandsMap.set(clean.toLowerCase(), clean);
+    }
+  }
+  const allBrands = Array.from(allBrandsMap.values()).sort((a, b) => a.localeCompare(b));
+
+  const trimmed = value.trim();
+  const q = showAll ? '' : trimmed.toLowerCase();
+  const filteredBrands = q
+    ? allBrands.filter((b) => b.toLowerCase().includes(q))
+    : allBrands;
+  const hasExactMatch =
+    trimmed.length > 0 && allBrands.some((b) => b.toLowerCase() === trimmed.toLowerCase());
+
+  return (
+    <div ref={containerRef} className="relative">
+      <div className="relative">
+        <input
+          required
+          maxLength={BLUEPRINT_LIMITS.BRAND_MAX}
+          value={value}
+          onFocus={() => setOpen(true)}
+          onChange={(e) => {
+            setShowAll(false);
+            onChange(e.target.value);
+            setOpen(true);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              setOpen(false);
+              setShowAll(false);
+            } else if (e.key === 'ArrowDown') {
+              setOpen(true);
+            }
+          }}
+          placeholder={placeholder}
+          autoComplete="off"
+          className={inputClassName}
+        />
+        <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
+          {value.length > 0 && (
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="Clear brand"
+              onClick={() => {
+                onChange('');
+                setShowAll(true);
+                setOpen(true);
+              }}
+              className="flex h-6 w-6 items-center justify-center rounded-md text-xs font-bold text-[#64748b] hover:bg-slate-100 hover:text-[#1e293b]"
+            >
+              ×
+            </button>
+          )}
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Toggle brand dropdown"
+            onClick={() => {
+              setShowAll((prev) => (open ? false : value.trim().length > 0 ? true : prev));
+              setOpen((v) => !v);
+            }}
+            className="flex h-7 w-7 items-center justify-center rounded-md text-xs font-bold text-[#475569] hover:bg-slate-100 hover:text-[#1e293b]"
+          >
+            <span className={`inline-block transition-transform ${open ? 'rotate-180' : ''}`}>▾</span>
+          </button>
+        </div>
+      </div>
+
+      {open && (
+        <div className="absolute left-0 right-0 z-30 mt-1 overflow-hidden rounded-xl border border-[#cfdbe8] bg-white shadow-xl">
+          <div className="flex items-center justify-between border-b border-[#f1f5f9] bg-[#f8fafc] px-3 py-1.5 text-[11px] font-bold text-[#64748b]">
+            <span>Available Brands</span>
+            <span>{loading ? 'Loading…' : `${filteredBrands.length} found`}</span>
+          </div>
+          <div className="max-h-60 overflow-y-auto divide-y divide-[#f1f5f9]">
+            {trimmed && !hasExactMatch && (
+              <button
+                type="button"
+                onClick={() => {
+                  onChange(trimmed);
+                  setOpen(false);
+                  setShowAll(false);
+                }}
+                className="flex w-full items-center justify-between gap-2 bg-[#f0f7ff] px-3 py-2 text-left text-xs font-semibold text-[#1d4ed8] hover:bg-[#e0efff]"
+              >
+                <span className="truncate">+ Use &ldquo;{trimmed}&rdquo; (New Brand)</span>
+                <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-[#1d4ed8]">
+                  New
+                </span>
+              </button>
+            )}
+
+            {filteredBrands.length === 0 ? (
+              <div className="px-3 py-3 text-center text-xs text-[#64748b]">
+                No matching brands — type to add a new brand.
+              </div>
+            ) : (
+              filteredBrands.map((b) => {
+                const selected = trimmed.toLowerCase() === b.toLowerCase();
+                return (
+                  <button
+                    key={b}
+                    type="button"
+                    onClick={() => {
+                      onChange(b);
+                      setOpen(false);
+                      setShowAll(false);
+                    }}
+                    className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition hover:bg-[#eff6ff] ${
+                      selected ? 'bg-[#eff6ff] font-bold text-[#1d4ed8]' : 'text-[#1e293b]'
+                    }`}
+                  >
+                    <span className="truncate font-semibold">{b}</span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const InwardPage: React.FC<{
   isAdmin: boolean;
   defaultBranch: BranchId;
   refreshTrigger?: number;
+  brands?: string[];
   onSaveInward: (payload: InwardPayload) => Promise<boolean | void>;
   onBulkResult: (title: string, lines: string[]) => void;
   onNotify: (msg: string) => void;
-}> = ({ isAdmin, defaultBranch, refreshTrigger = 0, onSaveInward, onBulkResult, onNotify }) => {
+}> = ({
+  isAdmin,
+  defaultBranch,
+  refreshTrigger = 0,
+  brands = DEFAULT_APP_SETTINGS.products.brands,
+  onSaveInward,
+  onBulkResult,
+  onNotify,
+}) => {
   const branch = defaultBranch;
   const [cat, setCat] = useState<ProductCategory>('Solar Panel');
   const [brand, setBrand] = useState('');
@@ -353,6 +552,36 @@ export const InwardPage: React.FC<{
           : 'Unit / Specification';
 
   const trackSerials = cat === 'Inverter' || cat === 'Battery';
+
+  const [matchedStock, setMatchedStock] = useState<Product | null>(null);
+  const debouncedBrand = useDebouncedValue(brand, 250);
+  const debouncedModel = useDebouncedValue(model, 250);
+  const debouncedSpec = useDebouncedValue(spec, 250);
+
+  useEffect(() => {
+    const cleanB = debouncedBrand.trim();
+    if (!cleanB || (!debouncedSpec.trim() && !debouncedModel.trim())) {
+      setMatchedStock(null);
+      return;
+    }
+    let cancelled = false;
+    void findProductForInwardAggregation({
+      branch,
+      category: cat,
+      brand: cleanB,
+      model: debouncedModel,
+      spec: debouncedSpec,
+    })
+      .then((res) => {
+        if (!cancelled) setMatchedStock(res);
+      })
+      .catch(() => {
+        if (!cancelled) setMatchedStock(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [branch, cat, debouncedBrand, debouncedModel, debouncedSpec, refreshTrigger]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -393,14 +622,13 @@ export const InwardPage: React.FC<{
     setSaving(true);
     try {
       if (serials.length > 0) {
-        const k = buildProductKey({
+        const existing = await findProductForInwardAggregation({
           category: cat,
           brand: cleanBrand,
           model: cleanModel,
           spec: cleanSpec,
           branch,
         });
-        const existing = await findProductByKey(branch, k);
         if (existing) {
           const existingSerials = Array.isArray(existing.serials) ? existing.serials : [];
           if (existingSerials.length + serials.length > BLUEPRINT_LIMITS.SERIALS_MAX_COUNT) {
@@ -515,7 +743,13 @@ export const InwardPage: React.FC<{
         try {
           let trackedSet = localSerialMap.get(key);
           if (!trackedSet && rSerials.length > 0) {
-            const existing = await findProductByKey(rBranch, key);
+            const existing = await findProductForInwardAggregation({
+              branch: rBranch,
+              category: rCat,
+              brand: rBrand,
+              model: rModel,
+              spec: rSpec,
+            });
             trackedSet = new Set(Array.isArray(existing?.serials) ? existing.serials : []);
             localSerialMap.set(key, trackedSet);
           }
@@ -640,13 +874,14 @@ export const InwardPage: React.FC<{
 
           <div>
             <label className="mb-1.5 block text-[13px] font-bold text-[#475569]">Brand *</label>
-            <input
-              required
-              maxLength={BLUEPRINT_LIMITS.BRAND_MAX}
+            <BrandDropdownPicker
+              branch={branch}
               value={brand}
-              onChange={(e) => setBrand(e.target.value)}
-              placeholder="e.g. Waaree, Luminous"
-              className="w-full rounded-[11px] border border-[#dfe5ed] px-3 py-2.5 text-sm"
+              onChange={setBrand}
+              configuredBrands={brands}
+              refreshTrigger={refreshTrigger}
+              placeholder="Select or type brand (e.g. Waaree, Luminous)"
+              inputClassName="w-full rounded-[11px] border border-[#dfe5ed] bg-white py-2.5 pl-3 pr-14 text-sm"
             />
           </div>
 
@@ -786,6 +1021,25 @@ export const InwardPage: React.FC<{
             </select>
           </div>
         </div>
+
+        {matchedStock && (
+          <div className="mt-3 rounded-[10px] border border-[#cde0fa] bg-[#f4f8ff] px-3.5 py-2 text-[12.5px] font-medium text-[#1e3a5f]">
+            Existing stock matched for <strong>{buildProductLabel(matchedStock)}</strong>:{' '}
+            <span className="font-bold tabular-nums">{matchedStock.qty} units</span>
+            {Number(qty) > 0 && (
+              <>
+                {' '}
+                → Total after save:{' '}
+                <span className="font-bold tabular-nums text-[#15803d]">
+                  {matchedStock.qty + Number(qty)} units
+                </span>
+              </>
+            )}
+            <span className="ml-1.5 text-[11.5px] text-[#475569]">
+              (History me date-wise entry alag se save hogi)
+            </span>
+          </div>
+        )}
 
         <div className="mt-4 flex flex-wrap gap-2.5">
           <button
@@ -1016,12 +1270,6 @@ export const OutwardPage: React.FC<{
       serialsText: '',
       serialOptional: true,
     });
-  };
-
-  const addComboRows = () => {
-    const comboCats: ProductCategory[] = ['Solar Panel', 'Inverter', 'Battery'];
-    setRows(comboCats.map((c) => makeOutwardRow(c)));
-    onNotify('Solar Combo (Panel + Inverter + Battery) rows added');
   };
 
   const totalUnitsInForm = rows.reduce((sum, r) => sum + (Number(r.qty) || 0), 0);
@@ -1305,13 +1553,6 @@ export const OutwardPage: React.FC<{
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={addComboRows}
-            className="rounded-[10px] border border-[#cde0fa] bg-[#eef5ff] px-3 py-2 text-xs font-bold text-[#1d4e89] hover:bg-[#dfecff]"
-          >
-            + Solar Combo (Panel + Inverter + Battery)
-          </button>
           <button
             type="button"
             onClick={() => setRows((prev) => [...prev, makeOutwardRow('Solar Panel')])}

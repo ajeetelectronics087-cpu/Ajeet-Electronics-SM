@@ -1034,6 +1034,35 @@ html.ae-theme-dark .ae-quote-paper * {
   color-scheme: light;
 }
 
+/* Login Desktop Solar Showcase Transitions (compositor-only) */
+@keyframes aeShowcaseTextIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes aeShowcaseProgress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.ae-showcase-text-in {
+  animation: aeShowcaseTextIn 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ae-showcase-progress {
+  animation: aeShowcaseProgress 4500ms linear both;
+}
+
 @media print {
   .no-print {
     display: none !important;

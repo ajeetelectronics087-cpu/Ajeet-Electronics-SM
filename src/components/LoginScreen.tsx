@@ -3,6 +3,7 @@ import { User } from 'firebase/auth';
 import {
   AlertCircle,
   ArrowLeft,
+  BatteryCharging,
   Building2,
   CheckCircle2,
   Clock,
@@ -11,7 +12,12 @@ import {
   Loader2,
   MailCheck,
   ShieldAlert,
+  Sun,
+  Zap,
 } from 'lucide-react';
+import solarPanelsImg from '../assets/images/login_solar_panels_1798197735743.jpg';
+import solarBatteryImg from '../assets/images/login_solar_battery_1798197736704.jpg';
+import solarInverterImg from '../assets/images/login_solar_inverter_1798197735611.jpg';
 import {
   BLUEPRINT_LIMITS,
   BranchId,
@@ -104,191 +110,223 @@ const MobileHeaderLogo: React.FC = () => {
   );
 };
 
-/**
- * Pure decorative vector/CSS representation of the dark ERP dashboard
- * styled to match the desktop reference split-screen composition.
- */
-const ErpDashboardPreviewMockup: React.FC = () => (
-  <div
-    aria-hidden="true"
-    className="relative ml-auto w-[92%] translate-x-6 overflow-hidden rounded-tl-xl border-l border-t border-white/15 bg-[#0f1623] shadow-[0_24px_60px_rgba(4,10,24,0.55)]"
-  >
-    {/* Window Top Bar */}
-    <div className="flex items-center justify-between border-b border-white/[0.06] bg-[#131c2c] px-3.5 py-2">
-      <div className="flex items-center gap-1.5">
-        <span className="h-2 w-2 rounded-full bg-rose-400/75" />
-        <span className="h-2 w-2 rounded-full bg-amber-300/75" />
-        <span className="h-2 w-2 rounded-full bg-emerald-400/75" />
-      </div>
-      <div className="flex items-center gap-2">
-        <span className="h-1.5 w-12 rounded-full bg-white/10" />
-        <span className="h-1.5 w-6 rounded-full bg-sky-400/40" />
-      </div>
-    </div>
+interface ShowcaseSlide {
+  id: 'panels' | 'battery' | 'inverter';
+  tabLabel: string;
+  eyebrow: string;
+  titleLine1: string;
+  titleLine2: string;
+  description: string;
+  specCaption: string;
+  imageSrc: string;
+  imageAlt: string;
+  accentBar: string;
+  fallbackGradient: string;
+  Icon: React.ComponentType<{ className?: string }>;
+}
 
-    {/* Dashboard Grid */}
-    <div className="grid grid-cols-12 gap-2.5 p-3">
-      {/* Left Mini Column */}
-      <div className="col-span-4 space-y-2.5">
-        <div className="rounded-lg bg-gradient-to-br from-[#2b5fd9] to-[#1b43a8] p-2.5 text-white">
-          <div className="h-1.5 w-14 rounded-full bg-white/80" />
-          <div className="mt-1.5 h-1.5 w-20 rounded-full bg-white/40" />
-          <div className="mt-3 flex items-end justify-between">
-            <span className="text-[9px] font-semibold tracking-wide text-white/90">
-              Solar ERP
-            </span>
-            <div className="h-7 w-7 rounded-full border-[3px] border-sky-200/80 border-r-white/25" />
-          </div>
-        </div>
+const SHOWCASE_SLIDES: ShowcaseSlide[] = [
+  {
+    id: 'panels',
+    tabLabel: 'Panels',
+    eyebrow: 'Photovoltaic Inventory',
+    titleLine1: 'High-Efficiency',
+    titleLine2: 'Solar Panels',
+    description:
+      'Organize monocrystalline, bifacial, and TOPCon modules by brand and wattage with date-wise inward ledgers.',
+    specCaption: 'Brand & Wattage Auto-Totaling · Multi-Branch Sync',
+    imageSrc: solarPanelsImg,
+    imageAlt: 'High-efficiency monocrystalline solar panel array installed on a modern rooftop',
+    accentBar: 'from-sky-400 via-blue-400 to-cyan-300',
+    fallbackGradient: 'from-[#0e2d56] via-[#174378] to-[#0a1b34]',
+    Icon: Sun,
+  },
+  {
+    id: 'battery',
+    tabLabel: 'Battery',
+    eyebrow: 'Energy Storage',
+    titleLine1: 'Long-Life',
+    titleLine2: 'Solar Batteries',
+    description:
+      'Track tubular and lithium battery banks across branches with capacity ratings, serial history, and warranty entries.',
+    specCaption: 'Capacity (Ah) Ledger · Serial Number Tracking',
+    imageSrc: solarBatteryImg,
+    imageAlt: 'Modern wall-mounted lithium solar energy storage battery unit',
+    accentBar: 'from-emerald-400 via-teal-400 to-sky-300',
+    fallbackGradient: 'from-[#0b2a34] via-[#113f4b] to-[#081726]',
+    Icon: BatteryCharging,
+  },
+  {
+    id: 'inverter',
+    tabLabel: 'Inverter',
+    eyebrow: 'Power Conversion',
+    titleLine1: 'Smart Solar',
+    titleLine2: 'Inverters',
+    description:
+      'Manage on-grid, off-grid, and hybrid inverter stock by kW rating with instant GST billing and dispatch records.',
+    specCaption: 'kW Rating Catalog · GST Quotation Ready',
+    imageSrc: solarInverterImg,
+    imageAlt: 'Modern brushed aluminum hybrid solar power inverter mounted on dark slate wall',
+    accentBar: 'from-amber-300 via-sky-400 to-blue-400',
+    fallbackGradient: 'from-[#101c33] via-[#1b3256] to-[#0a1324]',
+    Icon: Zap,
+  },
+];
 
-        <div className="rounded-lg border border-white/[0.06] bg-[#151e30] p-2.5">
-          <div className="mb-2 text-[8px] font-semibold tracking-wide text-slate-300">
-            Categories
-          </div>
-          <div className="space-y-1.5">
-            {[
-              { name: 'Solar Panel', w: 'w-[78%]', color: 'bg-sky-400' },
-              { name: 'Battery', w: 'w-[62%]', color: 'bg-emerald-400' },
-              { name: 'Inverter', w: 'w-[54%]', color: 'bg-amber-400' },
-              { name: 'Other Items', w: 'w-[38%]', color: 'bg-indigo-400' },
-            ].map((row) => (
-              <div key={row.name}>
-                <div className="flex items-center justify-between text-[7.5px] text-slate-400">
-                  <span>{row.name}</span>
-                  <span className="h-1 w-4 rounded-full bg-white/10" />
-                </div>
-                <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-white/[0.06]">
-                  <div className={`h-full rounded-full ${row.w} ${row.color}`} />
-                </div>
+const SLIDE_INTERVAL_MS = 4500;
+
+const SolarShowcasePanel: React.FC = () => {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    setPrefersReducedMotion(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => setPrefersReducedMotion(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  useEffect(() => {
+    if (isPaused || prefersReducedMotion) return;
+    const timer = window.setInterval(() => {
+      setActiveIndex((prev) => (prev + 1) % SHOWCASE_SLIDES.length);
+    }, SLIDE_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [isPaused, prefersReducedMotion]);
+
+  const activeSlide = SHOWCASE_SLIDES[activeIndex];
+
+  return (
+    <section
+      aria-label="Solar solutions showcase"
+      onMouseEnter={() => setIsPaused(true)}
+      onMouseLeave={() => setIsPaused(false)}
+      onFocus={() => setIsPaused(true)}
+      onBlur={() => setIsPaused(false)}
+      className="relative hidden flex-col justify-between overflow-hidden bg-[#0a1628] lg:flex"
+    >
+      {/* Crossfading Full-Bleed Architectural Solar Photography */}
+      {SHOWCASE_SLIDES.map((slide, idx) => {
+        const isActive = idx === activeIndex;
+        const imgFailed = Boolean(failedImages[slide.id]);
+        const SlideIcon = slide.Icon;
+        return (
+          <div
+            key={slide.id}
+            aria-hidden={!isActive}
+            className={`pointer-events-none absolute inset-0 transition-opacity duration-700 ease-out ${
+              isActive ? 'opacity-100' : 'opacity-0'
+            }`}
+          >
+            <div className={`absolute inset-0 bg-gradient-to-br ${slide.fallbackGradient}`} />
+            {imgFailed ? (
+              <div className="absolute inset-0 flex items-center justify-center pb-36">
+                <SlideIcon className="h-24 w-24 text-white/25" />
               </div>
-            ))}
+            ) : (
+              <img
+                src={slide.imageSrc}
+                alt={slide.imageAlt}
+                referrerPolicy="no-referrer"
+                onError={() =>
+                  setFailedImages((prev) => ({
+                    ...prev,
+                    [slide.id]: true,
+                  }))
+                }
+                className={`h-full w-full object-cover object-center transition-transform duration-[4500ms] ease-out ${
+                  prefersReducedMotion ? '' : isActive ? 'scale-[1.06]' : 'scale-100'
+                }`}
+              />
+            )}
+            {/* Measured Navy Scrim for sharp editorial contrast */}
+            <div className="absolute inset-0 bg-gradient-to-b from-[#071326]/55 via-[#071326]/18 to-[#071224]/95" />
+            <div className="absolute inset-x-0 bottom-0 h-[56%] bg-gradient-to-t from-[#071224] via-[#071224]/88 to-transparent" />
           </div>
-        </div>
+        );
+      })}
 
-        <div className="rounded-lg border border-white/[0.06] bg-[#151e30] p-2.5">
-          <div className="mb-2 text-[8px] font-semibold text-slate-300">Dispatch Flow</div>
-          <div className="flex h-12 items-end justify-between gap-1">
-            {[35, 62, 48, 84, 58, 92, 68, 76].map((h, i) => (
-              <div key={i} className="flex flex-1 flex-col items-center justify-end h-full">
-                <div
-                  className="w-full rounded-t-[2px] bg-gradient-to-t from-[#2563eb] to-[#60a5fa]"
-                  style={{ height: `${h}%` }}
-                />
-              </div>
-            ))}
-          </div>
+      {/* Subtle Top Category Indicator */}
+      <div className="relative z-10 flex items-center justify-between px-9 pt-8 xl:px-11">
+        <div className="flex items-center gap-2 text-[11.5px] font-semibold tracking-[0.14em] text-sky-100/90 uppercase">
+          <activeSlide.Icon className="h-4 w-4 text-sky-300" aria-hidden="true" />
+          <span>{activeSlide.eyebrow}</span>
+        </div>
+        <div className="text-[12px] font-semibold tabular-nums text-white/75">
+          0{activeIndex + 1} / 0{SHOWCASE_SLIDES.length}
         </div>
       </div>
 
-      {/* Right Main Column */}
-      <div className="col-span-8 space-y-2.5">
-        {/* Mini Stat Cards Row */}
-        <div className="grid grid-cols-3 gap-2">
-          {[
-            { label: 'Inward', accent: 'bg-sky-400' },
-            { label: 'Outward', accent: 'bg-emerald-400' },
-            { label: 'Serials', accent: 'bg-amber-400' },
-          ].map((stat) => (
-            <div
-              key={stat.label}
-              className="rounded-lg border border-white/[0.06] bg-[#151e30] p-2"
-            >
-              <div className="flex items-center gap-1.5">
-                <span className={`h-1.5 w-1.5 rounded-full ${stat.accent}`} />
-                <span className="text-[7.5px] font-medium text-slate-400">{stat.label}</span>
-              </div>
-              <div className="mt-2 h-2 w-12 rounded-full bg-white/75" />
-              <div className="mt-1.5 h-1.5 w-8 rounded-full bg-white/15" />
-            </div>
-          ))}
+      {/* Bottom Anchored Editorial Band + Interactive Slide Controls */}
+      <div className="relative z-10 px-9 pb-9 pt-12 text-white xl:px-11 xl:pb-10">
+        <div
+          key={activeSlide.id}
+          className={prefersReducedMotion ? '' : 'ae-showcase-text-in'}
+        >
+          <div className={`mb-4 h-[3px] w-12 rounded-full bg-gradient-to-r ${activeSlide.accentBar}`} />
+          <h2 className="ae-display-font m-0 text-[31px] font-bold leading-[1.12] tracking-[-0.02em] text-white [text-wrap:balance] xl:text-[36px]">
+            {activeSlide.titleLine1}
+            <br />
+            {activeSlide.titleLine2}
+          </h2>
+          <p className="mt-3 max-w-[400px] text-[13.5px] leading-relaxed text-slate-200/90">
+            {activeSlide.description}
+          </p>
+          <div className="mt-3 text-[11.5px] font-medium tracking-[0.02em] text-sky-200/80">
+            {activeSlide.specCaption}
+          </div>
         </div>
 
-        {/* Smooth Dual Area Chart */}
-        <div className="rounded-lg border border-white/[0.06] bg-[#151e30] p-2.5">
-          <div className="mb-1.5 flex items-center justify-between">
-            <span className="text-[8px] font-semibold text-slate-300">
-              Inventory Movement
-            </span>
-            <div className="flex items-center gap-2">
-              <span className="h-1.5 w-5 rounded-full bg-sky-400/70" />
-              <span className="h-1.5 w-5 rounded-full bg-emerald-400/70" />
-            </div>
-          </div>
-          <svg viewBox="0 0 260 88" className="h-[78px] w-full">
-            <defs>
-              <linearGradient id="ae-mock-sky" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.32" />
-                <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
-              </linearGradient>
-              <linearGradient id="ae-mock-em" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#34d399" stopOpacity="0.24" />
-                <stop offset="100%" stopColor="#34d399" stopOpacity="0" />
-              </linearGradient>
-            </defs>
-            <g stroke="rgba(255,255,255,0.06)" strokeWidth="1">
-              <line x1="0" y1="22" x2="260" y2="22" />
-              <line x1="0" y1="44" x2="260" y2="44" />
-              <line x1="0" y1="66" x2="260" y2="66" />
-            </g>
-            <path
-              d="M0 72 C24 58, 38 68, 62 46 C86 24, 108 52, 134 32 C160 12, 182 40, 208 26 C228 16, 244 28, 260 18 L260 88 L0 88 Z"
-              fill="url(#ae-mock-sky)"
-            />
-            <path
-              d="M0 72 C24 58, 38 68, 62 46 C86 24, 108 52, 134 32 C160 12, 182 40, 208 26 C228 16, 244 28, 260 18"
-              fill="none"
-              stroke="#38bdf8"
-              strokeWidth="2"
-            />
-            <path
-              d="M0 78 C28 66, 52 74, 80 56 C108 38, 128 62, 156 44 C184 26, 206 54, 234 36 C246 28, 254 32, 260 28 L260 88 L0 88 Z"
-              fill="url(#ae-mock-em)"
-            />
-            <path
-              d="M0 78 C28 66, 52 74, 80 56 C108 38, 128 62, 156 44 C184 26, 206 54, 234 36 C246 28, 254 32, 260 28"
-              fill="none"
-              stroke="#34d399"
-              strokeWidth="1.75"
-            />
-          </svg>
-        </div>
-
-        {/* Mini Ledger Table */}
-        <div className="rounded-lg border border-white/[0.06] bg-[#151e30] p-2.5">
-          <div className="mb-2 flex items-center justify-between">
-            <span className="text-[8px] font-semibold text-slate-300">
-              Recent Transactions
-            </span>
-            <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[7px] font-semibold text-sky-300">
-              GST Ready
-            </span>
-          </div>
-          <div className="space-y-1.5">
-            {[
-              { tag: 'IN', c: 'bg-sky-500/20 text-sky-300' },
-              { tag: 'OUT', c: 'bg-emerald-500/20 text-emerald-300' },
-              { tag: 'IN', c: 'bg-sky-500/20 text-sky-300' },
-            ].map((row, idx) => (
-              <div
-                key={idx}
-                className="flex items-center justify-between gap-2 border-t border-white/[0.05] pt-1.5 first:border-t-0 first:pt-0"
+        {/* Interactive Panels / Battery / Inverter Switcher Tabs */}
+        <div
+          role="tablist"
+          aria-label="Product showcase categories"
+          className="mt-6 grid grid-cols-3 gap-2.5 border-t border-white/15 pt-4"
+        >
+          {SHOWCASE_SLIDES.map((slide, idx) => {
+            const isActive = idx === activeIndex;
+            const TabIcon = slide.Icon;
+            return (
+              <button
+                key={slide.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setActiveIndex(idx)}
+                className={`group relative flex flex-col items-start overflow-hidden rounded-lg px-2.5 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300 ${
+                  isActive
+                    ? 'bg-white/14 text-white'
+                    : 'bg-transparent text-white/65 hover:bg-white/[0.07] hover:text-white/95'
+                }`}
               >
-                <div className="flex items-center gap-2">
-                  <span className={`rounded px-1 py-0.5 text-[6.5px] font-bold ${row.c}`}>
-                    {row.tag}
-                  </span>
-                  <span className="h-1.5 w-16 rounded-full bg-white/55" />
-                </div>
-                <span className="h-1.5 w-10 rounded-full bg-white/20" />
-                <span className="h-1.5 w-8 rounded-full bg-white/30" />
-              </div>
-            ))}
-          </div>
+                <span className="flex items-center gap-1.5 text-[12.5px] font-semibold whitespace-nowrap">
+                  <TabIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{slide.tabLabel}</span>
+                </span>
+                <span className="relative mt-2 h-[2px] w-full overflow-hidden rounded-full bg-white/15">
+                  {isActive && (
+                    <span
+                      key={`${slide.id}-${isPaused ? 'paused' : 'play'}`}
+                      className={`block h-full w-full origin-left bg-gradient-to-r ${slide.accentBar} ${
+                        prefersReducedMotion || isPaused
+                          ? 'scale-x-100'
+                          : 'ae-showcase-progress'
+                      }`}
+                    />
+                  )}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
-    </div>
-  </div>
-);
+    </section>
+  );
+};
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({
   firebaseUser,
@@ -476,44 +514,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     <div className="flex min-h-[100dvh] w-full flex-col overflow-x-hidden bg-white lg:items-center lg:justify-center lg:bg-[#e8ecf2] lg:p-6 xl:p-8">
       {/* Main Split Card on Desktop / Full-Screen Native Sheet on Mobile */}
       <div className="flex min-h-[100dvh] w-full flex-col bg-white lg:grid lg:min-h-[640px] lg:max-h-[760px] lg:max-w-[1080px] lg:grid-cols-2 lg:overflow-hidden lg:rounded-[20px] lg:shadow-[0_24px_64px_-24px_rgba(15,36,68,0.22),0_2px_8px_rgba(15,36,68,0.06)]">
-        {/* LEFT PANEL — Desktop Executive Showcase (matches reference image) */}
-        <section className="relative hidden flex-col justify-between overflow-hidden bg-gradient-to-br from-[#2a5bd7] via-[#1c46b0] to-[#122d72] lg:flex">
-          {/* Subtle Topographic Contour Waves SVG */}
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 600 700"
-            preserveAspectRatio="xMidYMid slice"
-            className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.18]"
-          >
-            <g fill="none" stroke="#dbeafe" strokeWidth="1.2">
-              <path d="M-60 90 C90 40, 170 180, 310 110 C450 40, 520 150, 660 80" />
-              <path d="M-60 150 C100 95, 190 235, 330 160 C460 90, 540 210, 660 140" />
-              <path d="M-60 220 C80 155, 200 295, 345 215 C485 140, 560 265, 660 195" />
-              <path d="M-60 300 C95 230, 210 375, 360 285 C500 205, 575 335, 660 265" />
-              <path d="M-60 385 C110 315, 225 450, 380 365 C515 290, 590 410, 660 345" />
-              <path d="M60 -40 C160 80, 60 220, 180 340 C300 460, 220 580, 340 720" />
-              <path d="M180 -40 C270 70, 190 200, 300 320 C410 440, 340 560, 460 720" />
-            </g>
-          </svg>
-
-          {/* Floating Dashboard Mockup Area */}
-          <div className="relative z-10 flex flex-1 flex-col justify-end overflow-hidden pt-10 xl:pt-12">
-            <ErpDashboardPreviewMockup />
-          </div>
-
-          {/* Solid Deep Navy Bottom Editorial Band (matches reference image) */}
-          <div className="relative z-20 bg-[#10182b] px-9 pb-10 pt-8 text-white xl:px-11">
-            <h2 className="ae-display-font m-0 text-[30px] font-bold leading-[1.15] tracking-[-0.02em] text-white xl:text-[34px]">
-              Inventory Management
-              <br />
-              Made Simple
-            </h2>
-            <p className="mt-3 max-w-[390px] text-[13.5px] leading-relaxed text-slate-300">
-              Streamline solar stock across branches with one integrated ERP platform that handles
-              inward purchases, serial tracking, and GST billing.
-            </p>
-          </div>
-        </section>
+        {/* LEFT PANEL — Desktop Transitioning Solar Panels / Battery / Inverter Showcase */}
+        <SolarShowcasePanel />
 
         {/* MOBILE TOP NAVY HEADER BAND (highlighted logo + large bold brand name) */}
         <header className="relative flex shrink-0 items-center justify-center overflow-hidden bg-gradient-to-b from-[#0b2647] to-[#123966] px-6 py-7 text-white sm:py-8 lg:hidden">

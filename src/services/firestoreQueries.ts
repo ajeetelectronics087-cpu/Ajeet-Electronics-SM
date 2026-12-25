@@ -38,6 +38,7 @@ import {
   createEmptyBranchStats,
   formatFirestoreDate,
   normalizeBranch,
+  normalizeSpecForMatch,
   todayISO,
 } from '../types/inventory';
 import {
@@ -1084,6 +1085,123 @@ export async function findProductByKey(
   const fallbackSnap = await getDocs(query(colRef, where('productKey', '==', productKey), limit(5)));
   const match = fallbackSnap.docs.find((d) => normalizeBranch(d.data().branch) === branch);
   return match ? mapSafeProduct(match.id, match.data() as Omit<Product, 'id'>) : null;
+}
+
+const brandCache = new Map<string, { ts: number; brands: string[] }>();
+
+export async function fetchDistinctBranchBrands(
+  branch: BranchId,
+  refreshKey = 0
+): Promise<string[]> {
+  const cacheKey = `${branch}:${refreshKey}`;
+  const cached = brandCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < 120_000) {
+    return cached.brands;
+  }
+
+  const colRef = collection(db, 'products');
+  let docs;
+  try {
+    const snap = await getDocs(query(colRef, where('branch', '==', branch), limit(250)));
+    docs = snap.docs;
+  } catch {
+    const snap = await getDocs(query(colRef, limit(250)));
+    docs = snap.docs.filter((d) => normalizeBranch(d.data().branch) === branch);
+  }
+
+  const seen = new Map<string, string>();
+  for (const d of docs) {
+    const raw = String(d.data().brand || '').trim();
+    if (!raw) continue;
+    const key = raw.toLowerCase();
+    if (!seen.has(key)) seen.set(key, raw);
+  }
+  const brands = Array.from(seen.values()).sort((a, b) => a.localeCompare(b));
+  brandCache.set(cacheKey, { ts: Date.now(), brands });
+  return brands;
+}
+
+/**
+ * Matches an existing product SKU for inward stock aggregation:
+ * 1. Exact productKey match (fast indexed 1-doc lookup).
+ * 2. Case-insensitive brand + normalized wattage/capacity/spec match within the same branch & category
+ *    (preferring matching model first, otherwise merging by brand + wattage so quantities entered on
+ *    any date sum into one stock total while history continues keeping separate date-wise entries).
+ */
+export async function findProductForInwardAggregation(opts: {
+  branch: BranchId;
+  category: ProductCategory;
+  brand: string;
+  model?: string;
+  spec?: string;
+}): Promise<Product | null> {
+  const cleanBrand = opts.brand.trim();
+  const cleanModel = (opts.model || '').trim();
+  const cleanSpec = (opts.spec || '').trim();
+  if (!cleanBrand) return null;
+
+  const exactKey = buildProductKey({
+    branch: opts.branch,
+    category: opts.category,
+    brand: cleanBrand,
+    model: cleanModel,
+    spec: cleanSpec,
+  });
+  const exact = await findProductByKey(opts.branch, exactKey);
+  if (exact) return exact;
+
+  const normBrand = cleanBrand.toLowerCase();
+  const normModel = cleanModel.toLowerCase();
+  const normSpec = normalizeSpecForMatch(opts.category, cleanSpec);
+
+  const colRef = collection(db, 'products');
+  let candidateDocs;
+  try {
+    const snap = await getDocs(
+      query(
+        colRef,
+        where('branch', '==', opts.branch),
+        where('category', '==', opts.category),
+        limit(250)
+      )
+    );
+    candidateDocs = snap.docs;
+  } catch (err) {
+    if (!isMissingIndexError(err)) throw err;
+    const snap = await getDocs(query(colRef, where('branch', '==', opts.branch), limit(250)));
+    candidateDocs = snap.docs.filter((d) => d.data().category === opts.category);
+  }
+
+  // Also cover legacy docs missing `branch` when targeting gursahaiganj
+  const candidates = candidateDocs
+    .map((d) => mapSafeProduct(d.id, d.data() as Omit<Product, 'id'>))
+    .filter(
+      (p) =>
+        normalizeBranch(p.branch) === opts.branch &&
+        p.category === opts.category &&
+        p.brand.trim().toLowerCase() === normBrand
+    );
+
+  if (candidates.length === 0) return null;
+
+  // Priority 1: matching brand + normalized spec + normalized model
+  const exactBrandSpecModel = candidates.find(
+    (p) =>
+      normalizeSpecForMatch(p.category, p.spec) === normSpec &&
+      (p.model || '').trim().toLowerCase() === normModel
+  );
+  if (exactBrandSpecModel) return exactBrandSpecModel;
+
+  // Priority 2: when wattage/capacity/spec is specified, aggregate by brand + wattage
+  // (prefer highest qty SKU if multiple legacy rows existed)
+  if (normSpec) {
+    const sameBrandAndSpec = candidates
+      .filter((p) => normalizeSpecForMatch(p.category, p.spec) === normSpec)
+      .sort((a, b) => (Number(b.qty) || 0) - (Number(a.qty) || 0));
+    if (sameBrandAndSpec.length > 0) return sameBrandAndSpec[0];
+  }
+
+  return null;
 }
 
 export async function getProductById(productId: string): Promise<Product | null> {
