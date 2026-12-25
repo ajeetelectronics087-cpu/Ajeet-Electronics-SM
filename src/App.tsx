@@ -3846,6 +3846,7 @@ export default function App() {
                     defaultBranch={defaultEntryBranch}
                     refreshTrigger={dataVersion}
                     brands={appSettings.products.brands}
+                    categoryBrands={appSettings.products.categoryBrands}
                     units={appSettings.products.units}
                     prefillProduct={inwardPrefillProduct}
                     onClearPrefill={() => setInwardPrefillProduct(null)}

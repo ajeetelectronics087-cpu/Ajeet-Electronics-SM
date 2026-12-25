@@ -117,6 +117,7 @@ export const SettingsModule: React.FC<{
   const [newCatName, setNewCatName] = useState('');
   const [newCatUnit, setNewCatUnit] = useState('Pcs');
   const [newBrand, setNewBrand] = useState('');
+  const [brandCategory, setBrandCategory] = useState<string>('Solar Panel');
   const [newUnit, setNewUnit] = useState('');
   const [themeMode, setThemeMode] = useState<'light' | 'dark'>(() => {
     try {
@@ -313,18 +314,58 @@ export const SettingsModule: React.FC<{
     }));
   };
 
+  const syncUnionBrands = (catMap: Record<string, string[]>): string[] => {
+    const seen = new Map<string, string>();
+    for (const list of Object.values(catMap)) {
+      if (!Array.isArray(list)) continue;
+      for (const b of list) {
+        const clean = b.trim();
+        if (clean && !seen.has(clean.toLowerCase())) seen.set(clean.toLowerCase(), clean);
+      }
+    }
+    return Array.from(seen.values()).sort((a, b) => a.localeCompare(b));
+  };
+
   const handleAddBrand = () => {
     const clean = newBrand.trim();
     if (!clean) return;
-    if (draft.products.brands.some((b) => b.toLowerCase() === clean.toLowerCase())) {
-      onNotify('Brand already exists.');
+    const currentList = draft.products.categoryBrands?.[brandCategory] || [];
+    if (currentList.some((b) => b.toLowerCase() === clean.toLowerCase())) {
+      onNotify(`"${clean}" is already saved under ${brandCategory}.`);
       return;
     }
-    setDraft((prev) => ({
-      ...prev,
-      products: { ...prev.products, brands: [...prev.products.brands, clean] },
-    }));
+    setDraft((prev) => {
+      const nextCatBrands = {
+        ...(prev.products.categoryBrands || {}),
+        [brandCategory]: [...(prev.products.categoryBrands?.[brandCategory] || []), clean],
+      };
+      return {
+        ...prev,
+        products: {
+          ...prev.products,
+          categoryBrands: nextCatBrands,
+          brands: syncUnionBrands(nextCatBrands),
+        },
+      };
+    });
     setNewBrand('');
+  };
+
+  const handleRemoveBrand = (catKey: string, brandName: string) => {
+    setDraft((prev) => {
+      const nextCatBrands = {
+        ...(prev.products.categoryBrands || {}),
+        [catKey]: (prev.products.categoryBrands?.[catKey] || []).filter((x) => x !== brandName),
+      };
+      return {
+        ...prev,
+        products: {
+          ...prev.products,
+          categoryBrands: nextCatBrands,
+          brands: syncUnionBrands(nextCatBrands),
+        },
+      };
+    });
   };
 
   const handleAddUnit = () => {
@@ -655,14 +696,44 @@ export const SettingsModule: React.FC<{
               </div>
             </div>
 
-            {/* Brands */}
-            <div className="space-y-2.5 border-t border-[#edf2f7] pt-4">
-              <h3 className="text-sm font-extrabold text-[#1e293b]">Brands</h3>
+            {/* Category-Wise Brands */}
+            <div className="space-y-3 border-t border-[#edf2f7] pt-4">
+              <div>
+                <h3 className="m-0 text-sm font-extrabold text-[#1e293b]">
+                  Category-Wise Brands
+                </h3>
+                <p className="m-0 mt-0.5 text-xs text-[#64748b]">
+                  Har category ke brands alag se save karein — Stock Inward me category select karte
+                  hi sirf usi ke brands dropdown me dikhenge.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5 rounded-xl bg-[#f1f5f9] p-1">
+                {['Solar Panel', 'Inverter', 'Battery', 'Other Item'].map((cName) => {
+                  const active = brandCategory === cName;
+                  const count = (draft.products.categoryBrands?.[cName] || []).length;
+                  return (
+                    <button
+                      key={cName}
+                      type="button"
+                      onClick={() => setBrandCategory(cName)}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-bold whitespace-nowrap transition ${
+                        active
+                          ? 'bg-white text-[#0f172a] shadow-sm'
+                          : 'text-[#64748b] hover:text-[#0f172a]'
+                      }`}
+                    >
+                      {cName} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+
               <div className="flex flex-wrap gap-2">
                 <input
                   value={newBrand}
                   onChange={(e) => setNewBrand(e.target.value)}
-                  placeholder="Add brand (e.g. Luminous, Adani Solar)"
+                  placeholder={`Add ${brandCategory} brand...`}
                   className="flex-1 min-w-[200px] rounded-[10px] border border-[#dfe5ed] px-3 py-2 text-sm"
                 />
                 <button
@@ -670,33 +741,34 @@ export const SettingsModule: React.FC<{
                   onClick={handleAddBrand}
                   className="inline-flex items-center gap-1 rounded-[10px] bg-[#1b3044] px-3.5 py-2 text-xs font-bold text-white"
                 >
-                  <Plus className="h-3.5 w-3.5" /> Add Brand
+                  <Plus className="h-3.5 w-3.5" /> Add to {brandCategory}
                 </button>
               </div>
+
               <div className="flex flex-wrap gap-2">
-                {draft.products.brands.map((b) => (
-                  <span
-                    key={b}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#dce3eb] bg-[#f8fafc] px-2.5 py-1 text-xs font-bold text-[#334155]"
-                  >
-                    {b}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          products: {
-                            ...prev.products,
-                            brands: prev.products.brands.filter((x) => x !== b),
-                          },
-                        }))
-                      }
-                      className="text-slate-400 hover:text-rose-600"
+                {(draft.products.categoryBrands?.[brandCategory] || []).length === 0 ? (
+                  <p className="m-0 text-xs text-[#64748b]">
+                    Abhi {brandCategory} me koi brand saved nahi hai. Upar se brand add karein aur
+                    Save Changes dabayein.
+                  </p>
+                ) : (
+                  (draft.products.categoryBrands?.[brandCategory] || []).map((b) => (
+                    <span
+                      key={b}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#dce3eb] bg-[#f8fafc] px-2.5 py-1 text-xs font-bold text-[#334155]"
                     >
-                      ×
-                    </button>
-                  </span>
-                ))}
+                      {b}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveBrand(brandCategory, b)}
+                        className="text-slate-400 hover:text-rose-600"
+                        aria-label={`Remove ${b} from ${brandCategory}`}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))
+                )}
               </div>
             </div>
 

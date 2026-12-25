@@ -30,6 +30,7 @@ export interface ProductCategoryConfig {
 export interface ProductSettingsConfig {
   categories: ProductCategoryConfig[];
   brands: string[];
+  categoryBrands: Record<string, string[]>;
   units: string[];
   productCodePrefix: string;
   serialPrefix: string;
@@ -194,6 +195,21 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
       'Okaya',
       'Livguard',
     ],
+    categoryBrands: {
+      'Solar Panel': [
+        'Adani Solar',
+        'Waaree',
+        'Vikram Solar',
+        'Tata Power Solar',
+        'Luminous',
+        'Eastman',
+        'UTL',
+        'Livguard',
+      ],
+      Inverter: ['Luminous', 'Microtek', 'UTL', 'Eastman', 'Livguard'],
+      Battery: ['Exide', 'Amaron', 'Luminous', 'Microtek', 'UTL', 'Eastman', 'Okaya', 'Livguard'],
+      'Other Item': [],
+    },
     units: ['Pcs', 'Set', 'Box', 'Meter', 'Roll', 'Kg', 'Pair', 'Nos'],
     productCodePrefix: 'AE-',
     serialPrefix: 'SN-',
@@ -364,15 +380,62 @@ export function mergeAppSettings(raw?: Partial<AppSettings> | null): AppSettings
     }
   }
 
+  const safeBrands =
+    Array.isArray(raw.products?.brands) && raw.products!.brands.length > 0
+      ? raw.products!.brands.filter((b): b is string => typeof b === 'string' && b.trim().length > 0)
+      : [...DEFAULT_APP_SETTINGS.products.brands];
+
+  const rawCategoryBrands = raw.products?.categoryBrands;
+  const mergedCategoryBrands: Record<string, string[]> = {};
+
+  if (rawCategoryBrands && typeof rawCategoryBrands === 'object') {
+    for (const cat of CORE_PROTECTED_CATEGORIES) {
+      const list = rawCategoryBrands[cat];
+      if (Array.isArray(list)) {
+        const dedup = new Map<string, string>();
+        for (const item of list) {
+          if (typeof item !== 'string') continue;
+          const clean = item.trim();
+          if (clean && !dedup.has(clean.toLowerCase())) dedup.set(clean.toLowerCase(), clean);
+        }
+        mergedCategoryBrands[cat] = Array.from(dedup.values());
+      } else {
+        mergedCategoryBrands[cat] = [...(DEFAULT_APP_SETTINGS.products.categoryBrands[cat] || [])];
+      }
+    }
+    for (const [k, list] of Object.entries(rawCategoryBrands)) {
+      if (k in mergedCategoryBrands || !Array.isArray(list)) continue;
+      mergedCategoryBrands[k] = list.filter(
+        (item): item is string => typeof item === 'string' && item.trim().length > 0
+      );
+    }
+  } else {
+    // Legacy Firestore doc without categoryBrands: map known defaults filtered by saved brands
+    const savedBrandSet = new Set(safeBrands.map((b) => b.trim().toLowerCase()));
+    const placedBrands = new Set<string>();
+    for (const cat of CORE_PROTECTED_CATEGORIES) {
+      const defaultForCat = DEFAULT_APP_SETTINGS.products.categoryBrands[cat] || [];
+      const kept = defaultForCat.filter((b) => savedBrandSet.has(b.toLowerCase()));
+      mergedCategoryBrands[cat] = kept;
+      kept.forEach((b) => placedBrands.add(b.toLowerCase()));
+    }
+    // Keep any custom brand saved previously in Other Item so nothing is lost
+    const unplaced = safeBrands.filter((b) => !placedBrands.has(b.trim().toLowerCase()));
+    if (unplaced.length > 0) {
+      mergedCategoryBrands['Other Item'] = [
+        ...(mergedCategoryBrands['Other Item'] || []),
+        ...unplaced,
+      ];
+    }
+  }
+
   return {
     products: {
       ...DEFAULT_APP_SETTINGS.products,
       ...(raw.products || {}),
       categories: mergedCategories,
-      brands:
-        Array.isArray(raw.products?.brands) && raw.products!.brands.length > 0
-          ? raw.products!.brands.filter((b): b is string => typeof b === 'string' && b.trim().length > 0)
-          : [...DEFAULT_APP_SETTINGS.products.brands],
+      brands: safeBrands,
+      categoryBrands: mergedCategoryBrands,
       units:
         Array.isArray(raw.products?.units) && raw.products!.units.length > 0
           ? raw.products!.units.filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
@@ -409,4 +472,21 @@ export function mergeAppSettings(raw?: Partial<AppSettings> | null): AppSettings
     updatedBy: raw.updatedBy,
     updatedAt: raw.updatedAt,
   };
+}
+
+export function getBrandsForCategory(
+  categoryBrands: Record<string, string[]> | undefined,
+  category: string
+): string[] {
+  const map = categoryBrands || DEFAULT_APP_SETTINGS.products.categoryBrands;
+  const list = map[category];
+  if (!Array.isArray(list)) return [];
+  const seen = new Map<string, string>();
+  for (const raw of list) {
+    const clean = String(raw || '').trim();
+    if (clean && !seen.has(clean.toLowerCase())) {
+      seen.set(clean.toLowerCase(), clean);
+    }
+  }
+  return Array.from(seen.values()).sort((a, b) => a.localeCompare(b));
 }

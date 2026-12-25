@@ -17,7 +17,7 @@ import {
   todayISO,
 } from '../types/inventory';
 import { formatFirestoreWriteError } from '../firebase';
-import { DEFAULT_APP_SETTINGS } from '../types/settings';
+import { DEFAULT_APP_SETTINGS, getBrandsForCategory } from '../types/settings';
 import {
   fetchBranchCategoryProducts,
   findProductByKey,
@@ -351,6 +351,7 @@ export const InwardPage: React.FC<{
   defaultBranch: BranchId;
   refreshTrigger?: number;
   brands?: string[];
+  categoryBrands?: Record<string, string[]>;
   units?: string[];
   prefillProduct?: Product | null;
   onClearPrefill?: () => void;
@@ -362,6 +363,7 @@ export const InwardPage: React.FC<{
   defaultBranch,
   refreshTrigger = 0,
   brands = DEFAULT_APP_SETTINGS.products.brands,
+  categoryBrands = DEFAULT_APP_SETTINGS.products.categoryBrands,
   units = DEFAULT_APP_SETTINGS.products.units,
   prefillProduct = null,
   onClearPrefill,
@@ -389,17 +391,11 @@ export const InwardPage: React.FC<{
   const [catProducts, setCatProducts] = useState<Product[]>([]);
   const bulkInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Deduplicated brands strictly from Settings → Product & Category
+  // Strictly show ONLY brands saved in Settings → Product & Category for the SELECTED category
   const configuredBrands = React.useMemo(() => {
-    const map = new Map<string, string>();
-    for (const raw of brands) {
-      const clean = raw.trim();
-      if (clean && !map.has(clean.toLowerCase())) {
-        map.set(clean.toLowerCase(), clean);
-      }
-    }
-    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
-  }, [brands]);
+    void brands;
+    return getBrandsForCategory(categoryBrands, cat);
+  }, [categoryBrands, cat, brands]);
 
   // Apply external Restock prefill (from Dashboard Alert Center / Stock table)
   useEffect(() => {
@@ -413,7 +409,7 @@ export const InwardPage: React.FC<{
     setQty('');
   }, [prefillProduct]);
 
-  // Fetch branch+category products (including out-of-stock) for Wattage dropdown & Quick Restock
+  // Fetch branch+category products (including out-of-stock) for Wattage dropdown & automatic restock matching
   useEffect(() => {
     let cancelled = false;
     void fetchBranchCategoryProducts({ branch, category: cat, refreshKey: refreshTrigger })
@@ -427,11 +423,6 @@ export const InwardPage: React.FC<{
       cancelled = true;
     };
   }, [branch, cat, refreshTrigger]);
-
-  const outOfStockInCat = React.useMemo(
-    () => catProducts.filter((p) => (Number(p.qty) || 0) === 0),
-    [catProducts]
-  );
 
   // Build clean deduplicated Wattage / Rating dropdown options:
   // saved products for selected Brand (or Category) first (marking Out of Stock), then standard presets
@@ -838,63 +829,6 @@ export const InwardPage: React.FC<{
       </div>
 
       <form onSubmit={handleSubmit}>
-        {outOfStockInCat.length > 0 && (
-          <div className="mb-4 rounded-[12px] border border-[#fecaca] bg-[#fef2f2] p-3.5">
-            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[12.5px] font-bold text-[#991b1b]">
-                Out of Stock {cat} — Direct Restock ({outOfStockInCat.length})
-              </span>
-              {targetProductId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTargetProductId(null);
-                    setMatchedStock(null);
-                    onClearPrefill?.();
-                  }}
-                  className="text-[11.5px] font-bold text-[#1d4ed8] hover:underline"
-                >
-                  Clear Selection
-                </button>
-              )}
-            </div>
-            <select
-              value={targetProductId || ''}
-              onChange={(e) => {
-                const pickedId = e.target.value;
-                if (!pickedId) {
-                  setTargetProductId(null);
-                  setMatchedStock(null);
-                  onClearPrefill?.();
-                  return;
-                }
-                const prod = outOfStockInCat.find((p) => p.id === pickedId);
-                if (!prod) return;
-                setTargetProductId(prod.id);
-                setBrand(prod.brand || '');
-                setModel(prod.model || '');
-                setSpec(prod.spec || '');
-                setCustomSpecMode(false);
-                setMatchedStock(prod);
-              }}
-              className="w-full rounded-[10px] border border-[#fca5a5] bg-white px-3 py-2 text-[13px] font-medium text-[#0f172a]"
-            >
-              <option value="">
-                Select an Out of Stock {cat} to add stock back into it…
-              </option>
-              {outOfStockInCat.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {buildProductLabel(p)} — Out of Stock (0 left)
-                </option>
-              ))}
-            </select>
-            <p className="m-0 mt-1.5 text-[11.5px] text-[#7f1d1d]">
-              Out of Stock item select karne par naya alag product nahi banega — stock seedha usi
-              item me add hoga.
-            </p>
-          </div>
-        )}
-
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <label className="mb-1.5 block text-[13px] font-bold text-[#475569]">
@@ -914,8 +848,12 @@ export const InwardPage: React.FC<{
               value={cat}
               onChange={(e) => {
                 setCat(e.target.value as ProductCategory);
+                setBrand('');
+                setModel('');
                 setSpec('');
                 setCustomSpecMode(false);
+                setSerialsText('');
+                setEntryType('normal');
                 setTargetProductId(null);
                 setMatchedStock(null);
                 onClearPrefill?.();
@@ -935,12 +873,18 @@ export const InwardPage: React.FC<{
               value={brand}
               onChange={(e) => {
                 setBrand(e.target.value);
+                setSpec('');
+                setCustomSpecMode(false);
                 setTargetProductId(null);
                 onClearPrefill?.();
               }}
               className="w-full rounded-[11px] border border-[#dfe5ed] bg-white px-3 py-2.5 text-sm"
             >
-              <option value="">Select saved brand…</option>
+              <option value="">
+                {configuredBrands.length === 0
+                  ? `No ${cat} brands saved in Settings`
+                  : `Select ${cat} brand…`}
+              </option>
               {prefillBrandNotInSettings && (
                 <option value={brand}>{brand} (Out of Stock SKU)</option>
               )}
@@ -951,7 +895,8 @@ export const InwardPage: React.FC<{
               ))}
             </select>
             <p className="m-0 mt-1 text-[11px] text-[#64748b]">
-              Naya brand add karne ke liye Settings → Product &amp; Category me save karein.
+              Sirf {cat} ke saved brands dikhenge — naya brand Settings → Product &amp; Category me
+              save karein.
             </p>
           </div>
 
