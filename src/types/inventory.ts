@@ -61,9 +61,10 @@ export type PageId =
 export const PRIMARY_ADMIN_EMAIL = 'ajeetelectronics087@gmail.com';
 export const SYNTHETIC_MOBILE_EMAIL_DOMAIN = 'mobile.ajeetelectronics.internal';
 
-export function makeSyntheticMobileEmail(mobile: string): string {
+export function makeSyntheticMobileEmail(mobile: string, suffix?: string): string {
   const digits = String(mobile || '').replace(/\D/g, '').slice(-10);
-  return `${digits}@${SYNTHETIC_MOBILE_EMAIL_DOMAIN}`;
+  const local = suffix ? `${digits}-${suffix.replace(/[^a-zA-Z0-9]/g, '')}` : digits;
+  return `${local}@${SYNTHETIC_MOBILE_EMAIL_DOMAIN}`;
 }
 
 export function isSyntheticMobileEmail(email?: string | null): boolean {
@@ -177,6 +178,7 @@ export interface UserProfile {
   approved: boolean;
   status: ApprovalStatus;
   disabled?: boolean;
+  replacedByUid?: string;
   permissions?: UserPermissions;
   lastLogin?: unknown;
   createdAt?: unknown;

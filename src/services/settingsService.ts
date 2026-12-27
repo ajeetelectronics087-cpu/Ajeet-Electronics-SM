@@ -10,6 +10,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   limit,
   orderBy,
@@ -17,6 +18,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import * as XLSX from 'xlsx';
@@ -453,6 +455,17 @@ export async function createUserByAdmin(params: {
       }
     }
     await signOut(secondaryAuth);
+  } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    if (!hasRealEmail && code === 'auth/email-already-in-use') {
+      throw new Error(
+        'This mobile number already has a login account. Use "Set Password" on the user row to reset their password.'
+      );
+    }
+    throw err;
   } finally {
     await deleteApp(secondaryApp).catch(() => {});
   }
@@ -568,6 +581,18 @@ export async function updateUserByAdmin(params: {
     batch.delete(doc(db, 'admins', params.target.uid));
   }
 
+  let existingLookupEmail = '';
+  if (prevMobile && BLUEPRINT_LIMITS.MOBILE_REGEX.test(prevMobile)) {
+    try {
+      const prevLookupSnap = await getDoc(doc(db, 'phone_lookup', prevMobile));
+      if (prevLookupSnap.exists()) {
+        existingLookupEmail = String(prevLookupSnap.data()?.email || '').trim().toLowerCase();
+      }
+    } catch {
+      // Fall back to deterministic email below
+    }
+  }
+
   if (prevMobile && prevMobile !== cleanMobile && BLUEPRINT_LIMITS.MOBILE_REGEX.test(prevMobile)) {
     batch.delete(doc(db, 'mobileClaims', prevMobile));
     batch.delete(doc(db, 'phone_lookup', prevMobile));
@@ -577,7 +602,7 @@ export async function updateUserByAdmin(params: {
     const lookupEmail =
       targetEmail && !isSyntheticMobileEmail(targetEmail)
         ? targetEmail
-        : makeSyntheticMobileEmail(prevMobile || cleanMobile);
+        : existingLookupEmail || makeSyntheticMobileEmail(prevMobile || cleanMobile);
     batch.set(doc(db, 'mobileClaims', cleanMobile), {
       mobile: cleanMobile,
       uid: params.target.uid,
@@ -617,6 +642,121 @@ export async function updateUserByAdmin(params: {
 export async function sendUserPasswordReset(email: string): Promise<void> {
   if (!email || !email.includes('@')) throw new Error('Valid user email is required.');
   await sendPasswordResetEmail(auth, email.trim().toLowerCase());
+}
+
+/**
+ * Allows an Admin to set/reset the login password for a mobile-only Staff/Manager
+ * account without requiring server-side Firebase Admin SDK or IAM privileges.
+ * Creates a fresh Firebase Auth credential on an isolated secondary app,
+ * atomically moves phone_lookup/mobileClaims to the new UID, disables the old
+ * user document, and terminates the old UID's active sessions.
+ * Passwords are never written to Firestore or local storage.
+ */
+export async function resetMobileUserPasswordByAdmin(params: {
+  target: UserProfile;
+  newPassword: string;
+}): Promise<UserProfile> {
+  const { target, newPassword } = params;
+  const hasRealEmail = Boolean(
+    target.email && target.email.includes('@') && !isSyntheticMobileEmail(target.email)
+  );
+  if (hasRealEmail) {
+    throw new Error('This account has a real email. Use the Reset button to send a reset email.');
+  }
+  const cleanMobile = normalizePhoneNumber(target.mobile || '');
+  if (!BLUEPRINT_LIMITS.MOBILE_REGEX.test(cleanMobile)) {
+    throw new Error('A valid 10-digit mobile number is required to reset this account password.');
+  }
+  if (!newPassword || newPassword.length < 6) {
+    throw new Error('New password must be at least 6 characters.');
+  }
+  if (target.role === 'Admin') {
+    throw new Error('Admin accounts cannot be reset via mobile-only credential rotation.');
+  }
+
+  const suffix = `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+  const newAuthEmail = makeSyntheticMobileEmail(cleanMobile, suffix);
+
+  const secondaryAppName = `ae_pwd_reset_${Date.now()}`;
+  const secondaryApp = initializeApp(firebaseConfig, secondaryAppName);
+  const secondaryAuth = getAuth(secondaryApp);
+  let newUid = '';
+
+  try {
+    const cred = await createUserWithEmailAndPassword(secondaryAuth, newAuthEmail, newPassword);
+    newUid = cred.user.uid;
+    await signOut(secondaryAuth);
+  } finally {
+    await deleteApp(secondaryApp).catch(() => {});
+  }
+
+  const resolvedPerms = resolveUserPermissions(target.role, target.permissions);
+  const isDisabled = Boolean(target.disabled) || target.status === 'rejected';
+  const nextApproved = isDisabled ? false : Boolean(target.approved);
+  const nextStatus = isDisabled ? 'rejected' : target.approved ? 'approved' : target.status;
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'users', newUid), {
+    uid: newUid,
+    name: clampStr(target.name || 'Staff', BLUEPRINT_LIMITS.NAME_MAX),
+    email: '',
+    mobile: cleanMobile,
+    role: target.role,
+    approved: nextApproved,
+    status: nextStatus,
+    disabled: isDisabled,
+    permissions: resolvedPerms,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  // Immediately revoke the old UID's access & hide it from User Management
+  batch.update(doc(db, 'users', target.uid), {
+    disabled: true,
+    approved: false,
+    status: 'rejected',
+    replacedByUid: newUid,
+    updatedAt: serverTimestamp(),
+  });
+
+  batch.set(doc(db, 'mobileClaims', cleanMobile), {
+    mobile: cleanMobile,
+    uid: newUid,
+    role: target.role,
+    createdAt: serverTimestamp(),
+  });
+
+  batch.set(doc(db, 'phone_lookup', cleanMobile), {
+    email: newAuthEmail,
+    uid: newUid,
+  });
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `users/${newUid}`);
+  }
+
+  // Best-effort revoke active sessions belonging to the old UID
+  try {
+    const oldSessionsSnap = await getDocs(
+      query(collection(db, 'userSessions'), where('userUid', '==', target.uid), limit(50))
+    );
+    await Promise.all(oldSessionsSnap.docs.map((d) => terminateUserSession(d.id)));
+  } catch {
+    // Non-blocking best-effort cleanup
+  }
+
+  return {
+    ...target,
+    uid: newUid,
+    email: '',
+    mobile: cleanMobile,
+    permissions: resolvedPerms,
+    approved: nextApproved,
+    status: nextStatus,
+    disabled: isDisabled,
+  };
 }
 
 export async function deleteUserRecordByAdmin(target: UserProfile): Promise<void> {

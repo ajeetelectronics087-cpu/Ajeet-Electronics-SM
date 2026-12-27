@@ -79,134 +79,98 @@ interface SavedQuotation {
   updatedBy?: string;
   updatedByUid: string;
   includeStamp?: boolean;
+  autoRoundOff?: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
 
 const QUOTE_UNITS = ['NOS', 'PCS', 'SET', 'KWP', 'MTR', 'BOX', 'KG'];
 
-const STAMP_IMAGE_PATH = '/assets/aistudio/1000235715_5a12b316.png';
+// Permanent public asset (never stripped by vite build's dist/assets/aistudio cleanup)
+// Already cropped with crisp transparent alpha background.
+const STAMP_IMAGE_PATH = '/assets/firm-stamp.png';
+const STAMP_FALLBACK_ASPECT_RATIO = 496 / 854;
+
+const QUOTATION_TERMS: Array<[string, string]> = [
+  [
+    'Payment',
+    '100% advance payment along with confirmed order approval, unless otherwise agreed in writing.',
+  ],
+  [
+    'Taxes & Duties',
+    'GST and applicable statutory levies are charged as specified above; any revision in government tax rates at the time of invoicing shall apply.',
+  ],
+  [
+    'Delivery & Freight',
+    'Dispatch schedule will be confirmed upon receipt of payment. Freight, loading/unloading, and transit insurance are extra unless explicitly included.',
+  ],
+  [
+    'Warranty',
+    'Standard manufacturer warranty applies against manufacturing defects. Physical damage, electrical surges, or improper handling are excluded.',
+  ],
+  [
+    'Validity',
+    'This quotation is valid for 30 days from the date of issue and is subject to stock availability and market price revisions.',
+  ],
+  [
+    'Jurisdiction',
+    'Goods once sold will not be taken back or exchanged. All disputes are subject to Kannauj jurisdiction only.',
+  ],
+];
 
 interface ProcessedStamp {
   dataUrl: string;
   aspectRatio: number; // height / width
 }
 
+function computeRoundOffTotals(rawTotal: number, enabled: boolean) {
+  const cleanRaw = Math.round(rawTotal * 100) / 100;
+  if (!enabled) {
+    return { rawTotal: cleanRaw, roundOff: 0, finalTotal: cleanRaw };
+  }
+  const rounded = Math.round(cleanRaw);
+  const diff = Math.round((rounded - cleanRaw) * 100) / 100;
+  return { rawTotal: cleanRaw, roundOff: diff, finalTotal: rounded };
+}
+
+function formatRoundOffValue(val: number): string {
+  const fixed = Math.abs(val).toFixed(2);
+  return val >= 0 ? `+${fixed}` : `-${fixed}`;
+}
+
 let cachedStampPromise: Promise<ProcessedStamp | null> | null = null;
 
 /**
- * Converts the white-background scanned rubber stamp into a crisp, auto-cropped
- * transparent PNG so it blends naturally over paper and signature lines in both
- * jsPDF and HTML previews (zero white box or halo).
+ * Loads the pre-cropped transparent firm rubber stamp PNG as a data URL
+ * for instant embedding inside jsPDF documents.
  */
 function getTransparentStampDataUrl(): Promise<ProcessedStamp | null> {
   if (cachedStampPromise) return cachedStampPromise;
 
-  cachedStampPromise = new Promise<ProcessedStamp | null>((resolve) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      try {
-        const maxDim = 920;
-        const scale = img.width > maxDim ? maxDim / img.width : 1;
-        const w = Math.max(1, Math.round(img.width * scale));
-        const h = Math.max(1, Math.round(img.height * scale));
-
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(null);
-          return;
-        }
-
-        ctx.drawImage(img, 0, 0, w, h);
-        const imageData = ctx.getImageData(0, 0, w, h);
-        const d = imageData.data;
-
-        let minX = w;
-        let minY = h;
-        let maxX = -1;
-        let maxY = -1;
-
-        for (let i = 0; i < d.length; i += 4) {
-          const r = d[i];
-          const g = d[i + 1];
-          const b = d[i + 2];
-          const origA = d[i + 3];
-          if (origA < 8) {
-            d[i + 3] = 0;
-            continue;
-          }
-
-          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-          const blueBoost = Math.max(0, b - Math.min(r, g));
-
-          // Pure / near-white paper pixels become fully transparent
-          if (lum >= 240 && blueBoost < 18) {
-            d[i + 3] = 0;
-            continue;
-          }
-
-          // Smooth anti-aliased alpha ramp preserving ink edges & paper grain removal
-          let alphaFactor = 1;
-          if (lum > 180) {
-            const lumFade = (240 - lum) / 60;
-            const chromaKeep = Math.min(1, blueBoost / 45);
-            alphaFactor = Math.max(lumFade, chromaKeep * 0.9);
-          }
-
-          // Slightly deepen royal-blue stamp ink so it reads authentically on A4 paper
-          const inkGain = 0.92;
-          d[i] = Math.max(0, Math.round(r * inkGain * 0.9));
-          d[i + 1] = Math.max(0, Math.round(g * inkGain * 0.92));
-          d[i + 2] = Math.min(255, Math.round(b * 0.98 + 8));
-          const finalA = Math.min(255, Math.max(0, Math.round(origA * alphaFactor * 0.96)));
-          d[i + 3] = finalA;
-
-          if (finalA > 24) {
-            const p = i / 4;
-            const px = p % w;
-            const py = Math.floor(p / w);
-            if (px < minX) minX = px;
-            if (px > maxX) maxX = px;
-            if (py < minY) minY = py;
-            if (py > maxY) maxY = py;
-          }
-        }
-
-        ctx.putImageData(imageData, 0, 0);
-
-        if (maxX <= minX || maxY <= minY) {
-          resolve({ dataUrl: canvas.toDataURL('image/png'), aspectRatio: h / w });
-          return;
-        }
-
-        const pad = 6;
-        const cx = Math.max(0, minX - pad);
-        const cy = Math.max(0, minY - pad);
-        const cw = Math.min(w - cx, maxX - minX + 1 + pad * 2);
-        const ch = Math.min(h - cy, maxY - minY + 1 + pad * 2);
-
-        const cropCanvas = document.createElement('canvas');
-        cropCanvas.width = cw;
-        cropCanvas.height = ch;
-        const cropCtx = cropCanvas.getContext('2d');
-        if (!cropCtx) {
-          resolve({ dataUrl: canvas.toDataURL('image/png'), aspectRatio: h / w });
-          return;
-        }
-
-        cropCtx.drawImage(canvas, cx, cy, cw, ch, 0, 0, cw, ch);
-        resolve({ dataUrl: cropCanvas.toDataURL('image/png'), aspectRatio: ch / cw });
-      } catch {
-        resolve(null);
-      }
-    };
-    img.onerror = () => resolve(null);
-    img.src = STAMP_IMAGE_PATH;
-  });
+  cachedStampPromise = (async () => {
+    try {
+      const res = await fetch(STAMP_IMAGE_PATH);
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error('Failed to read stamp image'));
+        reader.readAsDataURL(blob);
+      });
+      const aspectRatio = await new Promise<number>((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          resolve(img.naturalWidth > 0 ? img.naturalHeight / img.naturalWidth : STAMP_FALLBACK_ASPECT_RATIO);
+        };
+        img.onerror = () => resolve(STAMP_FALLBACK_ASPECT_RATIO);
+        img.src = dataUrl;
+      });
+      return { dataUrl, aspectRatio };
+    } catch {
+      return null;
+    }
+  })();
 
   return cachedStampPromise;
 }
@@ -373,8 +337,10 @@ export const QuotationPage: React.FC<{
 
   const [previewOpen, setPreviewOpen] = useState(false);
   const [includeStamp, setIncludeStamp] = useState(true);
+  const [autoRoundOff, setAutoRoundOff] = useState(true);
   const [stampAsset, setStampAsset] = useState<ProcessedStamp | null>(null);
   const [togglingStampId, setTogglingStampId] = useState<string | null>(null);
+  const [togglingRoundOffId, setTogglingRoundOffId] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -421,6 +387,7 @@ export const QuotationPage: React.FC<{
           updatedBy: String(data.updatedBy || ''),
           updatedByUid: String(data.updatedByUid || ''),
           includeStamp: data.includeStamp !== false,
+          autoRoundOff: data.autoRoundOff !== false,
           createdAt: data.createdAt,
           updatedAt: data.updatedAt,
         };
@@ -453,7 +420,8 @@ export const QuotationPage: React.FC<{
   const taxSum = computedRows.reduce((s, r) => s + r.tax, 0);
   const cgst = taxSum / 2;
   const sgst = taxSum / 2;
-  const grandTotal = baseSum + taxSum;
+  const rawGrandTotal = baseSum + taxSum;
+  const { roundOff, finalTotal: grandTotal } = computeRoundOffTotals(rawGrandTotal, autoRoundOff);
 
   const targetRowId =
     unitModalRowId && rows.some((r) => r.id === unitModalRowId)
@@ -676,6 +644,7 @@ export const QuotationPage: React.FC<{
       updatedBy: clampStr(auth.currentUser?.displayName || auth.currentUser?.email || 'Admin', 120),
       updatedByUid: uid,
       includeStamp,
+      autoRoundOff,
       updatedAt: serverTimestamp(),
       ...(editingQuoteId ? {} : { createdAt: serverTimestamp() }),
     };
@@ -708,6 +677,7 @@ export const QuotationPage: React.FC<{
     setGstin(q.gstin);
     setPlace(q.place);
     setIncludeStamp(q.includeStamp !== false);
+    setAutoRoundOff(q.autoRoundOff !== false);
     const loadedRows =
       q.rows.length > 0
         ? q.rows.map((r, i) => ({
@@ -736,6 +706,7 @@ export const QuotationPage: React.FC<{
     setGstin('');
     setPlace('');
     setIncludeStamp(true);
+    setAutoRoundOff(true);
     setRows([{ id: 1, desc: '', qty: 1, unit: 'NOS', rate: 0, discountPct: 0, gst: 18 }]);
     setActiveRowId(1);
     onNotify('Ready for a new quotation.');
@@ -774,9 +745,10 @@ export const QuotationPage: React.FC<{
     gstin: string;
     place: string;
     includeStamp: boolean;
+    autoRoundOff: boolean;
     rows: Array<QuoteLine & { effectiveRate: number; base: number; tax: number; total: number }>;
     baseSum: number;
-    grandTotal: number;
+    rawGrandTotal: number;
   }) => {
     try {
       const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
@@ -965,6 +937,21 @@ export const QuotationPage: React.FC<{
         y += 6.8;
       });
 
+      const { roundOff: pdfRoundOff, finalTotal: pdfFinalTotal } = computeRoundOffTotals(
+        params.rawGrandTotal,
+        params.autoRoundOff
+      );
+      if (params.autoRoundOff && Math.abs(pdfRoundOff) >= 0.005) {
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(9.5);
+        pdf.setDrawColor(75, 85, 99);
+        pdf.setTextColor(15, 23, 42);
+        pdf.rect(totX, y, totW, 6.8, 'S');
+        pdf.text('Round Off', totX + 3, y + 4.8);
+        pdf.text(formatRoundOffValue(pdfRoundOff), totX + totW - 3, y + 4.8, { align: 'right' });
+        y += 6.8;
+      }
+
       pdf.setFillColor(187, 247, 208);
       pdf.rect(totX, y, totW, 8.5, 'F');
       pdf.setDrawColor(55, 65, 81);
@@ -973,23 +960,23 @@ export const QuotationPage: React.FC<{
       pdf.setFontSize(11);
       pdf.setTextColor(15, 23, 42);
       pdf.text('GRAND TOTAL', totX + 3, y + 5.8);
-      pdf.text(params.grandTotal.toFixed(2), totX + totW - 3, y + 5.8, { align: 'right' });
-      y += 13;
+      pdf.text(pdfFinalTotal.toFixed(2), totX + totW - 3, y + 5.8, { align: 'right' });
+      y += 12.5;
 
       // Amount in words
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(10);
       pdf.setTextColor(15, 23, 42);
       pdf.text(
-        `Total amount in words: INR ${numberToWordsINR(Math.round(params.grandTotal))} Only.`,
+        `Total amount in words: INR ${numberToWordsINR(Math.round(pdfFinalTotal))} Only.`,
         left + width / 2,
         y,
         { align: 'center', maxWidth: 184 }
       );
       y += 13;
 
-      // Bank Details & Authorized Signatory (with optional realistic stamp)
-      const bankY = Math.max(y, 184);
+      // Bank Details & Authorized Signatory (with optional realistic transparent stamp)
+      const bankY = Math.max(y, 178);
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(10.5);
       pdf.setTextColor(15, 23, 42);
@@ -1015,11 +1002,11 @@ export const QuotationPage: React.FC<{
         try {
           const stamp = stampAsset || (await getTransparentStampDataUrl());
           if (stamp) {
-            const stampW = 48;
+            const stampW = 54;
             const stampH = stampW * stamp.aspectRatio;
-            // Shift slightly left so circular seal sits naturally centered above "Authorized Signatory"
-            const stampX = left + 131;
-            const stampY = bankY + 27 - stampH;
+            // Center circular seal directly above "Authorized Signatory"
+            const stampX = left + 125;
+            const stampY = bankY + 26.5 - stampH;
             pdf.addImage(stamp.dataUrl, 'PNG', stampX, stampY, stampW, stampH, undefined, 'FAST');
           }
         } catch {
@@ -1031,20 +1018,23 @@ export const QuotationPage: React.FC<{
       pdf.setTextColor(15, 23, 42);
       pdf.text('Authorized Signatory', left + 157, bankY + 30.5, { align: 'center' });
 
-      const termsY = bankY + 40;
+      let termsY = bankY + 39;
       pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(10.5);
-      pdf.text('Term & Conditions', left + 4, termsY);
+      pdf.setFontSize(10);
+      pdf.setTextColor(15, 23, 42);
+      pdf.text('Terms & Conditions', left + 4, termsY);
+      termsY += 5.5;
       pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(9.5);
-      const terms = [
-        ['Payment', '100% advance against the quotation.'],
-        ['Taxes', 'All applicable taxes are included in the quoted amount.'],
-        ['Installation Timeline', 'Plant installation will be completed within 10 to 15 days from the date of payment.'],
-        ['Validity', 'This quotation is valid for 30 days from the date of issue.'],
-      ];
-      terms.forEach(([k, v], idx) => {
-        pdf.text(`${k}: ${v}`, left + 4, termsY + 6.2 + idx * 5.6, { maxWidth: 182 });
+      pdf.setFontSize(8.2);
+      QUOTATION_TERMS.forEach(([k, v], idx) => {
+        const line = `${idx + 1}. ${k}: ${v}`;
+        const wrapped = pdf.splitTextToSize(line, 182) as string[];
+        if (termsY + wrapped.length * 4 > 286) {
+          pdf.addPage();
+          termsY = 16;
+        }
+        pdf.text(wrapped, left + 4, termsY);
+        termsY += wrapped.length * 3.9 + 1.1;
       });
 
       pdf.save(`${params.quoteNo.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`);
@@ -1069,9 +1059,10 @@ export const QuotationPage: React.FC<{
       gstin,
       place,
       includeStamp,
+      autoRoundOff,
       rows: validRows,
       baseSum,
-      grandTotal,
+      rawGrandTotal,
     });
   };
 
@@ -1083,7 +1074,7 @@ export const QuotationPage: React.FC<{
       return { ...r, id: i + 1, effectiveRate: eff, base, tax, total: base + tax };
     });
     const qBase = qRows.reduce((s, r) => s + r.base, 0);
-    const qGrand = qRows.reduce((s, r) => s + r.total, 0);
+    const qRawGrand = qRows.reduce((s, r) => s + r.total, 0);
     const qDate = q.quoteDate.includes('-') ? q.quoteDate.split('-').reverse().join('/') : q.quoteDate;
     await generateAndSavePdf({
       branch: q.branch,
@@ -1096,9 +1087,10 @@ export const QuotationPage: React.FC<{
       gstin: q.gstin,
       place: q.place,
       includeStamp: q.includeStamp !== false,
+      autoRoundOff: q.autoRoundOff !== false,
       rows: qRows,
       baseSum: qBase,
-      grandTotal: qGrand,
+      rawGrandTotal: qRawGrand,
     });
   };
 
@@ -1132,6 +1124,55 @@ export const QuotationPage: React.FC<{
       onNotify(formatFirestoreWriteError(err));
     } finally {
       setTogglingStampId(null);
+    }
+  };
+
+  const handleToggleSavedQuoteRoundOff = async (q: SavedQuotation) => {
+    const current = q.autoRoundOff !== false;
+    const next = !current;
+    const qRawGrand = (q.rows || []).reduce((sum, r) => {
+      const eff = r.rate * (1 - (r.discountPct || 0) / 100);
+      const base = eff * (r.qty || 0);
+      const tax = (base * (r.gst || 0)) / 100;
+      return sum + base + tax;
+    }, 0);
+    const prevTotal = computeRoundOffTotals(qRawGrand, current).finalTotal;
+    const nextTotal = computeRoundOffTotals(qRawGrand, next).finalTotal;
+
+    setTogglingRoundOffId(q.id);
+    setViewingQuote((prev) =>
+      prev && prev.id === q.id ? { ...prev, autoRoundOff: next, grandTotal: nextTotal } : prev
+    );
+    setSavedQuotes((prev) =>
+      prev.map((item) =>
+        item.id === q.id ? { ...item, autoRoundOff: next, grandTotal: nextTotal } : item
+      )
+    );
+    if (editingQuoteId === q.id) {
+      setAutoRoundOff(next);
+    }
+    try {
+      await updateDoc(doc(db, 'quotations', q.id), {
+        autoRoundOff: next,
+        grandTotal: Math.max(0, Number(nextTotal.toFixed(2))),
+        updatedAt: serverTimestamp(),
+      });
+      onNotify(next ? 'Auto Round Off enabled.' : 'Auto Round Off disabled.');
+    } catch (err) {
+      setViewingQuote((prev) =>
+        prev && prev.id === q.id ? { ...prev, autoRoundOff: current, grandTotal: prevTotal } : prev
+      );
+      setSavedQuotes((prev) =>
+        prev.map((item) =>
+          item.id === q.id ? { ...item, autoRoundOff: current, grandTotal: prevTotal } : item
+        )
+      );
+      if (editingQuoteId === q.id) {
+        setAutoRoundOff(current);
+      }
+      onNotify(formatFirestoreWriteError(err));
+    } finally {
+      setTogglingRoundOffId(null);
     }
   };
 
@@ -1388,8 +1429,14 @@ export const QuotationPage: React.FC<{
 
         <div className="mt-3.5 rounded-xl bg-[#eef5ff] p-3.5 text-sm text-[#315d96] tabular-nums">
           Taxable Amount: <b>₹{baseSum.toFixed(2)}</b> &nbsp; CGST: <b>₹{cgst.toFixed(2)}</b>{' '}
-          &nbsp; SGST: <b>₹{sgst.toFixed(2)}</b> &nbsp;{' '}
-          <b>Grand Total: ₹{grandTotal.toFixed(2)}</b>
+          &nbsp; SGST: <b>₹{sgst.toFixed(2)}</b>
+          {autoRoundOff && Math.abs(roundOff) >= 0.005 && (
+            <>
+              {' '}
+              &nbsp; Round Off: <b>{formatRoundOffValue(roundOff)}</b>
+            </>
+          )}{' '}
+          &nbsp; <b>Grand Total: ₹{grandTotal.toFixed(2)}</b>
         </div>
       </div>
 
@@ -1700,23 +1747,42 @@ export const QuotationPage: React.FC<{
           )}
         </div>
 
-        <label className="inline-flex cursor-pointer select-none items-center gap-2 rounded-[10px] border border-[#cfe0f7] bg-[#f4f8ff] px-3 py-2 text-xs font-bold text-[#1e3a5f] transition hover:bg-[#eaf2ff]">
-          <input
-            type="checkbox"
-            checked={includeStamp}
-            onChange={(e) => setIncludeStamp(e.target.checked)}
-            className="h-4 w-4 accent-[#1d4ed8]"
-          />
-          <Stamp className="h-3.5 w-3.5 text-[#1d4ed8]" />
-          <span>Authorised Stamp</span>
-          <span
-            className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
-              includeStamp ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-600'
-            }`}
-          >
-            {includeStamp ? 'ON' : 'OFF'}
-          </span>
-        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="inline-flex cursor-pointer select-none items-center gap-2 rounded-[10px] border border-[#bbf7d0] bg-[#f0fdf4] px-3 py-2 text-xs font-bold text-[#14532d] transition hover:bg-[#dcfce7]">
+            <input
+              type="checkbox"
+              checked={autoRoundOff}
+              onChange={(e) => setAutoRoundOff(e.target.checked)}
+              className="h-4 w-4 accent-[#16a34a]"
+            />
+            <span>Auto Round Off</span>
+            <span
+              className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
+                autoRoundOff ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-600'
+              }`}
+            >
+              {autoRoundOff ? 'ON' : 'OFF'}
+            </span>
+          </label>
+
+          <label className="inline-flex cursor-pointer select-none items-center gap-2 rounded-[10px] border border-[#cfe0f7] bg-[#f4f8ff] px-3 py-2 text-xs font-bold text-[#1e3a5f] transition hover:bg-[#eaf2ff]">
+            <input
+              type="checkbox"
+              checked={includeStamp}
+              onChange={(e) => setIncludeStamp(e.target.checked)}
+              className="h-4 w-4 accent-[#1d4ed8]"
+            />
+            <Stamp className="h-3.5 w-3.5 text-[#1d4ed8]" />
+            <span>Authorised Stamp</span>
+            <span
+              className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
+                includeStamp ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-600'
+              }`}
+            >
+              {includeStamp ? 'ON' : 'OFF'}
+            </span>
+          </label>
+        </div>
       </div>
 
       {/* Saved Quotations List */}
@@ -1778,7 +1844,7 @@ export const QuotationPage: React.FC<{
                   </td>
                   <td className="px-3.5 py-2.5 text-[#475569]">{getBranchShortLabel(q.branch)}</td>
                   <td className="px-3.5 py-2.5 text-right font-extrabold tabular-nums text-[#111c2b]">
-                    ₹{q.grandTotal.toFixed(2)}
+                    ₹{computeRoundOffTotals(q.grandTotal, q.autoRoundOff !== false).finalTotal.toFixed(2)}
                   </td>
                   <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
                     <div className="inline-flex items-center gap-1.5">
@@ -2026,6 +2092,17 @@ export const QuotationPage: React.FC<{
                 </button>
                 <button
                   type="button"
+                  onClick={() => setAutoRoundOff((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-bold transition ${
+                    autoRoundOff
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                      : 'border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  {autoRoundOff ? 'Round Off: ON' : 'Round Off: OFF'}
+                </button>
+                <button
+                  type="button"
                   onClick={() => setIncludeStamp((v) => !v)}
                   className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-bold transition ${
                     includeStamp
@@ -2142,6 +2219,12 @@ export const QuotationPage: React.FC<{
                     </React.Fragment>
                   );
                 })}
+                {autoRoundOff && Math.abs(roundOff) >= 0.005 && (
+                  <div className="flex justify-between border-b border-[#aaa] px-2.5 py-1">
+                    <span>Round Off</span>
+                    <span className="tabular-nums">{formatRoundOffValue(roundOff)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between bg-[#82b957] px-2.5 py-2 text-sm font-bold">
                   <span>GRAND TOTAL</span>
                   <span className="tabular-nums">{grandTotal.toFixed(2)}</span>
@@ -2162,14 +2245,12 @@ export const QuotationPage: React.FC<{
                 <div>IFSC Code: {BANK_DETAILS.ifsc}</div>
                 <div>Branch: {BANK_DETAILS.branch}</div>
               </div>
-              <div className="relative w-52 pt-16 text-center">
+              <div className="relative w-52 pt-20 text-center">
                 {includeStamp && (
                   <img
-                    src={stampAsset?.dataUrl || STAMP_IMAGE_PATH}
+                    src={STAMP_IMAGE_PATH}
                     alt="Authorized Signatory Stamp"
-                    className={`pointer-events-none absolute bottom-4 left-1/2 w-[48mm] max-w-none -translate-x-[53%] select-none object-contain ${
-                      stampAsset ? 'opacity-95' : 'mix-blend-multiply opacity-90'
-                    }`}
+                    className="pointer-events-none absolute bottom-4 left-1/2 w-[54mm] max-w-none -translate-x-[58%] select-none object-contain opacity-95"
                   />
                 )}
                 <div className="relative border-t border-[#333] pt-1 font-semibold">
@@ -2178,20 +2259,16 @@ export const QuotationPage: React.FC<{
               </div>
             </div>
 
-            <div className="mt-6 text-xs leading-relaxed">
-              <h4 className="m-0 mb-1 text-sm font-bold underline">Term &amp; Conditions</h4>
-              <div>
-                <b>Payment:</b> 100% advance against the quotation.
-              </div>
-              <div>
-                <b>Taxes:</b> All applicable taxes are included in the quoted amount.
-              </div>
-              <div>
-                <b>Installation Timeline:</b> Plant installation will be completed within 10 to 15 days from the date of payment.
-              </div>
-              <div>
-                <b>Validity:</b> This quotation is valid for 30 days from the date of issue.
-              </div>
+            <div className="mt-5 text-[11px] leading-snug space-y-1">
+              <h4 className="m-0 mb-1 text-sm font-bold underline">Terms &amp; Conditions</h4>
+              {QUOTATION_TERMS.map(([title, body], idx) => (
+                <div key={title}>
+                  <b>
+                    {idx + 1}. {title}:
+                  </b>{' '}
+                  {body}
+                </div>
+              ))}
             </div>
           </div>
         </div>
@@ -2205,7 +2282,12 @@ export const QuotationPage: React.FC<{
           return { ...r, id: i + 1, effectiveRate: eff, base, tax, total: base + tax };
         });
         const vBase = vRows.reduce((s, r) => s + r.base, 0);
-        const vGrand = vRows.reduce((s, r) => s + r.total, 0);
+        const vRawGrand = vRows.reduce((s, r) => s + r.total, 0);
+        const vAutoRoundOff = viewingQuote.autoRoundOff !== false;
+        const { roundOff: vRoundOff, finalTotal: vGrand } = computeRoundOffTotals(
+          vRawGrand,
+          vAutoRoundOff
+        );
         const vSlabs = [...new Set(vRows.filter((r) => r.gst > 0).map((r) => r.gst))].sort((a, b) => a - b);
         const vDate = viewingQuote.quoteDate.includes('-')
           ? viewingQuote.quoteDate.split('-').reverse().join('/')
@@ -2249,6 +2331,18 @@ export const QuotationPage: React.FC<{
                   >
                     <Download className="h-3.5 w-3.5" />
                     Download PDF
+                  </button>
+                  <button
+                    type="button"
+                    disabled={togglingRoundOffId === viewingQuote.id}
+                    onClick={() => void handleToggleSavedQuoteRoundOff(viewingQuote)}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-3.5 py-2 text-xs font-bold transition disabled:opacity-60 ${
+                      vAutoRoundOff
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                        : 'border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {vAutoRoundOff ? 'Round Off: ON' : 'Round Off: OFF'}
                   </button>
                   <button
                     type="button"
@@ -2379,6 +2473,12 @@ export const QuotationPage: React.FC<{
                       </React.Fragment>
                     );
                   })}
+                  {vAutoRoundOff && Math.abs(vRoundOff) >= 0.005 && (
+                    <div className="flex justify-between border-b border-[#aaa] px-2.5 py-1">
+                      <span>Round Off</span>
+                      <span className="tabular-nums">{formatRoundOffValue(vRoundOff)}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between bg-[#82b957] px-2.5 py-2 text-sm font-bold">
                     <span>GRAND TOTAL</span>
                     <span className="tabular-nums">{vGrand.toFixed(2)}</span>
@@ -2399,14 +2499,12 @@ export const QuotationPage: React.FC<{
                   <div>IFSC Code: {BANK_DETAILS.ifsc}</div>
                   <div>Branch: {BANK_DETAILS.branch}</div>
                 </div>
-                <div className="relative w-52 pt-16 text-center">
+                <div className="relative w-52 pt-20 text-center">
                   {viewingQuote.includeStamp !== false && (
                     <img
-                      src={stampAsset?.dataUrl || STAMP_IMAGE_PATH}
+                      src={STAMP_IMAGE_PATH}
                       alt="Authorized Signatory Stamp"
-                      className={`pointer-events-none absolute bottom-4 left-1/2 w-[48mm] max-w-none -translate-x-[53%] select-none object-contain ${
-                        stampAsset ? 'opacity-95' : 'mix-blend-multiply opacity-90'
-                      }`}
+                      className="pointer-events-none absolute bottom-4 left-1/2 w-[54mm] max-w-none -translate-x-[58%] select-none object-contain opacity-95"
                     />
                   )}
                   <div className="relative border-t border-[#333] pt-1 font-semibold">
@@ -2415,12 +2513,16 @@ export const QuotationPage: React.FC<{
                 </div>
               </div>
 
-              <div className="mt-6 text-xs leading-relaxed">
-                <h4 className="m-0 mb-1 text-sm font-bold underline">Term &amp; Conditions</h4>
-                <div><b>Payment:</b> 100% advance against the quotation.</div>
-                <div><b>Taxes:</b> All applicable taxes are included in the quoted amount.</div>
-                <div><b>Installation Timeline:</b> Plant installation will be completed within 10 to 15 days from the date of payment.</div>
-                <div><b>Validity:</b> This quotation is valid for 30 days from the date of issue.</div>
+              <div className="mt-5 text-[11px] leading-snug space-y-1">
+                <h4 className="m-0 mb-1 text-sm font-bold underline">Terms &amp; Conditions</h4>
+                {QUOTATION_TERMS.map(([title, body], idx) => (
+                  <div key={title}>
+                    <b>
+                      {idx + 1}. {title}:
+                    </b>{' '}
+                    {body}
+                  </div>
+                ))}
               </div>
             </div>
           </div>

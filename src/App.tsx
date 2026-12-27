@@ -760,10 +760,12 @@ export default function App() {
     const unsubUsers = onSnapshot(
       query(collection(db, 'users'), limit(300)),
       (snap) => {
-        const list = snap.docs.map((d) => {
-          const data = d.data() as UserProfile;
-          return { ...data, uid: data.uid || d.id };
-        });
+        const list = snap.docs
+          .map((d) => {
+            const data = d.data() as UserProfile;
+            return { ...data, uid: data.uid || d.id };
+          })
+          .filter((u) => !u.replacedByUid);
         setUsers(list);
         // Keep SHA-256 reset_lookup registry synced for all existing users (once per user/state per session)
         list.forEach((u) => {
@@ -1217,6 +1219,12 @@ export default function App() {
     try {
       const trimmed = identifier.trim();
       const resolvedEmail = (await resolveEmailFromIdentifier(trimmed)).trim().toLowerCase();
+
+      if (isSyntheticMobileEmail(resolvedEmail)) {
+        throw new Error(
+          'This mobile number account does not have an email address. Please ask your Admin to set a new password from Settings → User Management.'
+        );
+      }
 
       // Strictly block password reset emails for unknown, unapproved, or deactivated accounts
       const registeredActive = await isEmailRegisteredForReset(resolvedEmail);
@@ -3416,10 +3424,12 @@ export default function App() {
     try {
       const snap = await getDocsFromServer(query(collection(db, 'users'), limit(300)));
       setUsers(
-        snap.docs.map((d) => {
-          const data = d.data() as UserProfile;
-          return { ...data, uid: data.uid || d.id };
-        })
+        snap.docs
+          .map((d) => {
+            const data = d.data() as UserProfile;
+            return { ...data, uid: data.uid || d.id };
+          })
+          .filter((u) => !u.replacedByUid)
       );
       notify('Pending approvals refreshed');
     } catch (err) {

@@ -4,6 +4,8 @@ import {
   CheckCircle2,
   DatabaseBackup,
   Download,
+  Eye,
+  EyeOff,
   FileSpreadsheet,
   History,
   KeyRound,
@@ -62,6 +64,7 @@ import {
   logActivity,
   parseProductImportFile,
   pruneExpiredLoginHistory,
+  resetMobileUserPasswordByAdmin,
   sendUserPasswordReset,
   terminateUserSession,
   updateDamagedStockStatus,
@@ -217,6 +220,7 @@ export const UserManagementSection: React.FC<{
   const [newEmail, setNewEmail] = useState('');
   const [newMobile, setNewMobile] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
   const [newRole, setNewRole] = useState<UserRole>('Staff');
   const [newPerms, setNewPerms] = useState<UserPermissions>({ ...DEFAULT_ROLE_PERMISSIONS.Staff });
 
@@ -227,6 +231,12 @@ export const UserManagementSection: React.FC<{
   const [editRole, setEditRole] = useState<UserRole>('Staff');
   const [editDisabled, setEditDisabled] = useState(false);
   const [editPerms, setEditPerms] = useState<UserPermissions>({ ...DEFAULT_ROLE_PERMISSIONS.Staff });
+
+  // Admin Set Password modal (mobile-only Staff/Manager accounts)
+  const [passwordTarget, setPasswordTarget] = useState<UserProfile | null>(null);
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [resetConfirmPassword, setResetConfirmPassword] = useState('');
+  const [showResetPassword, setShowResetPassword] = useState(false);
 
   // Delete confirmation
   const [deleteTarget, setDeleteTarget] = useState<UserProfile | null>(null);
@@ -239,6 +249,7 @@ export const UserManagementSection: React.FC<{
   };
 
   const filtered = users.filter((u) => {
+    if (u.replacedByUid) return false;
     const q = search.trim().toLowerCase();
     if (!q) return true;
     return [u.name, u.email, u.mobile, u.role, u.status].join(' ').toLowerCase().includes(q);
@@ -255,6 +266,10 @@ export const UserManagementSection: React.FC<{
 
   const handleAddUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (newPassword !== newPassword.trim()) {
+      onNotify('Password ke start ya end me extra space hai. Please remove extra spaces.');
+      return;
+    }
     setBusy(true);
     try {
       const created = await createUserByAdmin({
@@ -279,6 +294,7 @@ export const UserManagementSection: React.FC<{
       setNewEmail('');
       setNewMobile('');
       setNewPassword('');
+      setShowNewPassword(false);
       setNewRole('Staff');
       setNewPerms({ ...DEFAULT_ROLE_PERMISSIONS.Staff });
       setShowAddForm(false);
@@ -287,6 +303,56 @@ export const UserManagementSection: React.FC<{
         hadRealEmail
           ? `User ${created.name} created successfully. Verification email sent.`
           : `User ${created.name} created! Login mobile number (${created.mobile}) aur password se hoga.`
+      );
+    } catch (err) {
+      onNotify(formatFirestoreWriteError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openSetPassword = (u: UserProfile) => {
+    setPasswordTarget(u);
+    setResetNewPassword('');
+    setResetConfirmPassword('');
+    setShowResetPassword(false);
+  };
+
+  const handleSaveMobilePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!passwordTarget) return;
+    if (resetNewPassword.length < 6) {
+      onNotify('New password must be at least 6 characters.');
+      return;
+    }
+    if (resetNewPassword !== resetConfirmPassword) {
+      onNotify('Passwords do not match. Please re-enter carefully.');
+      return;
+    }
+    if (resetNewPassword !== resetNewPassword.trim()) {
+      onNotify('Remove leading or trailing spaces from the password.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const updated = await resetMobileUserPasswordByAdmin({
+        target: passwordTarget,
+        newPassword: resetNewPassword,
+      });
+      await logActivity({
+        actor,
+        action: 'User Updated',
+        productName: `${updated.name} (${updated.mobile})`,
+        previousValue: 'Old mobile credential',
+        updatedValue: 'Password reset by Admin (old sessions revoked)',
+        branch,
+      });
+      setPasswordTarget(null);
+      setResetNewPassword('');
+      setResetConfirmPassword('');
+      await onRefreshUsers();
+      onNotify(
+        `Password updated for ${updated.name} (${updated.mobile})! Ab naye password se login turant chalega.`
       );
     } catch (err) {
       onNotify(formatFirestoreWriteError(err));
@@ -484,15 +550,25 @@ export const UserManagementSection: React.FC<{
               onChange={(e) => setNewMobile(e.target.value.replace(/\D/g, '').slice(0, 10))}
               className="rounded-[10px] border border-[#dfe5ed] bg-white px-3 py-2 text-sm"
             />
-            <input
-              required
-              type="password"
-              minLength={6}
-              placeholder="Initial Password (min 6 chars) *"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              className="rounded-[10px] border border-[#dfe5ed] bg-white px-3 py-2 text-sm"
-            />
+            <div className="relative">
+              <input
+                required
+                type={showNewPassword ? 'text' : 'password'}
+                minLength={6}
+                placeholder="Initial Password (min 6 chars) *"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                className="w-full rounded-[10px] border border-[#dfe5ed] bg-white px-3 py-2 pr-10 text-sm"
+              />
+              <button
+                type="button"
+                onClick={() => setShowNewPassword((v) => !v)}
+                aria-label={showNewPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+              >
+                {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
             <select
               value={newRole}
               onChange={(e) => {
@@ -605,7 +681,7 @@ export const UserManagementSection: React.FC<{
                       >
                         <Pencil className="h-3 w-3" /> Edit
                       </button>
-                      {u.email && !isSyntheticMobileEmail(u.email) && (
+                      {u.email && !isSyntheticMobileEmail(u.email) ? (
                         <button
                           type="button"
                           onClick={() => handleResetPassword(u)}
@@ -614,6 +690,19 @@ export const UserManagementSection: React.FC<{
                         >
                           <KeyRound className="h-3 w-3" /> Reset
                         </button>
+                      ) : (
+                        !isPrimaryTarget &&
+                        !isSelf &&
+                        u.role !== 'Admin' && (
+                          <button
+                            type="button"
+                            onClick={() => openSetPassword(u)}
+                            title="Set a new login password directly for this mobile user"
+                            className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100"
+                          >
+                            <KeyRound className="h-3 w-3" /> Set Password
+                          </button>
+                        )
                       )}
                       {!isPrimaryTarget && !isSelf && (
                         <>
@@ -760,6 +849,99 @@ export const UserManagementSection: React.FC<{
                 className="rounded-[10px] bg-[#1b3044] px-4 py-2 text-xs font-bold text-white hover:bg-[#284d6c] disabled:opacity-60"
               >
                 {busy ? 'Saving…' : 'Save User'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Admin Set Password Modal (Mobile-only Staff / Manager accounts) */}
+      {passwordTarget && (
+        <div className="fixed inset-0 z-[99999] grid place-items-center bg-[#0b131f]/60 p-4 backdrop-blur-[2px]">
+          <form
+            onSubmit={handleSaveMobilePassword}
+            className="w-full max-w-md rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-2xl space-y-4"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-extrabold text-[#1e293b]">Set New Staff Password</h3>
+                <p className="mt-0.5 text-xs text-[#64748b]">
+                  {passwordTarget.name} · Mobile:{' '}
+                  <span className="font-bold text-[#1e293b]">{passwordTarget.mobile || '—'}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPasswordTarget(null)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-blue-100 bg-blue-50/70 px-3 py-2 text-[11px] leading-relaxed text-blue-900">
+              Yeh action is mobile number ke liye naya Firebase Auth password set karega aur purane
+              sessions ko automatically log out kar dega. Password kabhi plain text me save nahi
+              hota.
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[#475569]">
+                  New Password (min 6 chars) *
+                </label>
+                <div className="relative">
+                  <input
+                    required
+                    minLength={6}
+                    type={showResetPassword ? 'text' : 'password'}
+                    value={resetNewPassword}
+                    onChange={(e) => setResetNewPassword(e.target.value)}
+                    placeholder="Enter new password"
+                    className="w-full rounded-[10px] border border-[#dfe5ed] px-3 py-2 pr-10 text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowResetPassword((v) => !v)}
+                    aria-label={showResetPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                  >
+                    {showResetPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[#475569]">
+                  Confirm New Password *
+                </label>
+                <input
+                  required
+                  minLength={6}
+                  type={showResetPassword ? 'text' : 'password'}
+                  value={resetConfirmPassword}
+                  onChange={(e) => setResetConfirmPassword(e.target.value)}
+                  placeholder="Re-enter new password"
+                  className="w-full rounded-[10px] border border-[#dfe5ed] px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-[#e9eef4] pt-3">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setPasswordTarget(null)}
+                className="rounded-[10px] border border-[#dce3eb] px-4 py-2 text-xs font-bold text-[#475569]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-[10px] bg-[#1b3044] px-4 py-2 text-xs font-bold text-white hover:bg-[#284d6c] disabled:opacity-60"
+              >
+                {busy ? 'Updating…' : 'Update Password'}
               </button>
             </div>
           </form>
