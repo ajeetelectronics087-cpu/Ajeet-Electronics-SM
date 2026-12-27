@@ -10,6 +10,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
 } from 'firebase/firestore';
 import {
   Calculator,
@@ -17,12 +18,14 @@ import {
   ChevronDown,
   ChevronUp,
   Delete,
+  Download,
   Eye,
   Pencil,
   Plus,
   RefreshCw,
   Save,
   Sparkles,
+  Stamp,
   Trash2,
   X,
 } from 'lucide-react';
@@ -75,11 +78,138 @@ interface SavedQuotation {
   grandTotal: number;
   updatedBy?: string;
   updatedByUid: string;
+  includeStamp?: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
 
 const QUOTE_UNITS = ['NOS', 'PCS', 'SET', 'KWP', 'MTR', 'BOX', 'KG'];
+
+const STAMP_IMAGE_PATH = '/assets/aistudio/1000235715_5a12b316.png';
+
+interface ProcessedStamp {
+  dataUrl: string;
+  aspectRatio: number; // height / width
+}
+
+let cachedStampPromise: Promise<ProcessedStamp | null> | null = null;
+
+/**
+ * Converts the white-background scanned rubber stamp into a crisp, auto-cropped
+ * transparent PNG so it blends naturally over paper and signature lines in both
+ * jsPDF and HTML previews (zero white box or halo).
+ */
+function getTransparentStampDataUrl(): Promise<ProcessedStamp | null> {
+  if (cachedStampPromise) return cachedStampPromise;
+
+  cachedStampPromise = new Promise<ProcessedStamp | null>((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const maxDim = 920;
+        const scale = img.width > maxDim ? maxDim / img.width : 1;
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(null);
+          return;
+        }
+
+        ctx.drawImage(img, 0, 0, w, h);
+        const imageData = ctx.getImageData(0, 0, w, h);
+        const d = imageData.data;
+
+        let minX = w;
+        let minY = h;
+        let maxX = -1;
+        let maxY = -1;
+
+        for (let i = 0; i < d.length; i += 4) {
+          const r = d[i];
+          const g = d[i + 1];
+          const b = d[i + 2];
+          const origA = d[i + 3];
+          if (origA < 8) {
+            d[i + 3] = 0;
+            continue;
+          }
+
+          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+          const blueBoost = Math.max(0, b - Math.min(r, g));
+
+          // Pure / near-white paper pixels become fully transparent
+          if (lum >= 240 && blueBoost < 18) {
+            d[i + 3] = 0;
+            continue;
+          }
+
+          // Smooth anti-aliased alpha ramp preserving ink edges & paper grain removal
+          let alphaFactor = 1;
+          if (lum > 180) {
+            const lumFade = (240 - lum) / 60;
+            const chromaKeep = Math.min(1, blueBoost / 45);
+            alphaFactor = Math.max(lumFade, chromaKeep * 0.9);
+          }
+
+          // Slightly deepen royal-blue stamp ink so it reads authentically on A4 paper
+          const inkGain = 0.92;
+          d[i] = Math.max(0, Math.round(r * inkGain * 0.9));
+          d[i + 1] = Math.max(0, Math.round(g * inkGain * 0.92));
+          d[i + 2] = Math.min(255, Math.round(b * 0.98 + 8));
+          const finalA = Math.min(255, Math.max(0, Math.round(origA * alphaFactor * 0.96)));
+          d[i + 3] = finalA;
+
+          if (finalA > 24) {
+            const p = i / 4;
+            const px = p % w;
+            const py = Math.floor(p / w);
+            if (px < minX) minX = px;
+            if (px > maxX) maxX = px;
+            if (py < minY) minY = py;
+            if (py > maxY) maxY = py;
+          }
+        }
+
+        ctx.putImageData(imageData, 0, 0);
+
+        if (maxX <= minX || maxY <= minY) {
+          resolve({ dataUrl: canvas.toDataURL('image/png'), aspectRatio: h / w });
+          return;
+        }
+
+        const pad = 6;
+        const cx = Math.max(0, minX - pad);
+        const cy = Math.max(0, minY - pad);
+        const cw = Math.min(w - cx, maxX - minX + 1 + pad * 2);
+        const ch = Math.min(h - cy, maxY - minY + 1 + pad * 2);
+
+        const cropCanvas = document.createElement('canvas');
+        cropCanvas.width = cw;
+        cropCanvas.height = ch;
+        const cropCtx = cropCanvas.getContext('2d');
+        if (!cropCtx) {
+          resolve({ dataUrl: canvas.toDataURL('image/png'), aspectRatio: h / w });
+          return;
+        }
+
+        cropCtx.drawImage(canvas, cx, cy, cw, ch, 0, 0, cw, ch);
+        resolve({ dataUrl: cropCanvas.toDataURL('image/png'), aspectRatio: ch / cw });
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = STAMP_IMAGE_PATH;
+  });
+
+  return cachedStampPromise;
+}
 
 /**
  * Safe recursive-descent arithmetic expression parser (+, -, *, /, parentheses).
@@ -242,6 +372,19 @@ export const QuotationPage: React.FC<{
   const pulseTimerRef = useRef<number | null>(null);
 
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [includeStamp, setIncludeStamp] = useState(true);
+  const [stampAsset, setStampAsset] = useState<ProcessedStamp | null>(null);
+  const [togglingStampId, setTogglingStampId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void getTransparentStampDataUrl().then((res) => {
+      if (active && res) setStampAsset(res);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Saved quotations & auto-save state
   const [editingQuoteId, setEditingQuoteId] = useState<string | null>(null);
@@ -277,6 +420,7 @@ export const QuotationPage: React.FC<{
           grandTotal: Number(data.grandTotal) || 0,
           updatedBy: String(data.updatedBy || ''),
           updatedByUid: String(data.updatedByUid || ''),
+          includeStamp: data.includeStamp !== false,
           createdAt: data.createdAt,
           updatedAt: data.updatedAt,
         };
@@ -531,6 +675,7 @@ export const QuotationPage: React.FC<{
       grandTotal: Math.max(0, Number(grandTotal.toFixed(2))),
       updatedBy: clampStr(auth.currentUser?.displayName || auth.currentUser?.email || 'Admin', 120),
       updatedByUid: uid,
+      includeStamp,
       updatedAt: serverTimestamp(),
       ...(editingQuoteId ? {} : { createdAt: serverTimestamp() }),
     };
@@ -562,6 +707,7 @@ export const QuotationPage: React.FC<{
     setAddress(q.address);
     setGstin(q.gstin);
     setPlace(q.place);
+    setIncludeStamp(q.includeStamp !== false);
     const loadedRows =
       q.rows.length > 0
         ? q.rows.map((r, i) => ({
@@ -589,6 +735,7 @@ export const QuotationPage: React.FC<{
     setAddress('');
     setGstin('');
     setPlace('');
+    setIncludeStamp(true);
     setRows([{ id: 1, desc: '', qty: 1, unit: 'NOS', rate: 0, discountPct: 0, gst: 18 }]);
     setActiveRowId(1);
     onNotify('Ready for a new quotation.');
@@ -616,14 +763,45 @@ export const QuotationPage: React.FC<{
     }
   };
 
-  const handleDownloadPDF = async () => {
-    if (!validateQuote()) return;
-    void persistQuotation({ silent: true });
+  const generateAndSavePdf = async (params: {
+    branch: BranchId;
+    quoteType: 'Customer' | 'Vendor';
+    quoteNo: string;
+    formattedDate: string;
+    party: string;
+    mobile: string;
+    address: string;
+    gstin: string;
+    place: string;
+    includeStamp: boolean;
+    rows: Array<QuoteLine & { effectiveRate: number; base: number; tax: number; total: number }>;
+    baseSum: number;
+    grandTotal: number;
+  }) => {
     try {
       const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
       const left = 10;
       const width = 190;
       let y = 10;
+
+      const comp = {
+        name: company.name || DEFAULT_COMPANY_PROFILE.name,
+        address:
+          params.branch === 'kanpur'
+            ? company.kanpurAddress || DEFAULT_COMPANY_PROFILE.kanpurAddress || company.address || DEFAULT_COMPANY_PROFILE.address
+            : company.address || DEFAULT_COMPANY_PROFILE.address,
+        phone:
+          params.branch === 'kanpur'
+            ? company.kanpurPhone || DEFAULT_COMPANY_PROFILE.kanpurPhone || company.phone || DEFAULT_COMPANY_PROFILE.phone
+            : company.phone || DEFAULT_COMPANY_PROFILE.phone,
+        email: company.email || DEFAULT_COMPANY_PROFILE.email,
+        gst: company.gst || DEFAULT_COMPANY_PROFILE.gst,
+        branchLabel: getBranchLabel(params.branch),
+      };
+
+      const slabs = [...new Set(params.rows.filter((r) => r.gst > 0).map((r) => r.gst))].sort(
+        (a, b) => a - b
+      );
 
       // Header box (larger executive fonts)
       pdf.setLineWidth(0.45);
@@ -644,20 +822,20 @@ export const QuotationPage: React.FC<{
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(16.5);
       pdf.setTextColor(109, 37, 43);
-      pdf.text(effectiveCompany.name.toUpperCase(), left + 95, y + 7.5, { align: 'center' });
+      pdf.text(comp.name.toUpperCase(), left + 95, y + 7.5, { align: 'center' });
 
       pdf.setFont('helvetica', 'normal');
       pdf.setFontSize(9.5);
       pdf.setTextColor(20, 20, 20);
-      pdf.text(effectiveCompany.address, left + 95, y + 13.5, { align: 'center', maxWidth: 94 });
-      pdf.text(`Mob: ${effectiveCompany.phone} | ${effectiveCompany.branchLabel}`, left + 95, y + 21, { align: 'center' });
-      pdf.text(`Email Id : ${effectiveCompany.email}`, left + 95, y + 26.8, { align: 'center' });
+      pdf.text(comp.address, left + 95, y + 13.5, { align: 'center', maxWidth: 94 });
+      pdf.text(`Mob: ${comp.phone} | ${comp.branchLabel}`, left + 95, y + 21, { align: 'center' });
+      pdf.text(`Email Id : ${comp.email}`, left + 95, y + 26.8, { align: 'center' });
 
       pdf.setFontSize(9);
-      pdf.text(`GSTIN: ${effectiveCompany.gst}`, left + width - 3, y + 7, { align: 'right' });
-      pdf.text(`Quotation# ${quoteNo}`, left + width - 3, y + 13.5, { align: 'right' });
-      pdf.text(`Date: ${formattedDate}`, left + width - 3, y + 20, { align: 'right' });
-      pdf.text(`For: ${quoteType}`, left + width - 3, y + 26.5, { align: 'right' });
+      pdf.text(`GSTIN: ${comp.gst}`, left + width - 3, y + 7, { align: 'right' });
+      pdf.text(`Quotation# ${params.quoteNo}`, left + width - 3, y + 13.5, { align: 'right' });
+      pdf.text(`Date: ${params.formattedDate}`, left + width - 3, y + 20, { align: 'right' });
+      pdf.text(`For: ${params.quoteType}`, left + width - 3, y + 26.5, { align: 'right' });
       y += 30;
 
       // Party grid
@@ -668,7 +846,7 @@ export const QuotationPage: React.FC<{
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(10);
       pdf.text(
-        quoteType === 'Vendor' ? 'Vendor Details:' : 'Customer Details:',
+        params.quoteType === 'Vendor' ? 'Vendor Details:' : 'Customer Details:',
         left + 3,
         y + 5.5
       );
@@ -676,17 +854,17 @@ export const QuotationPage: React.FC<{
       pdf.setFont('helvetica', 'normal');
       pdf.setFontSize(9.5);
       pdf.text(
-        `${quoteType === 'Vendor' ? 'Vendor Name' : 'Customer Name'}: ${party.trim()}`,
+        `${params.quoteType === 'Vendor' ? 'Vendor Name' : 'Customer Name'}: ${params.party.trim()}`,
         left + 3,
         y + 11,
         { maxWidth: 88 }
       );
-      pdf.text(`Mob: ${mobile || '—'}`, left + 3, y + 16.5);
-      if (gstin.trim()) {
-        pdf.text(`GSTIN: ${gstin.trim()}`, left + 3, y + 21.8);
+      pdf.text(`Mob: ${params.mobile || '—'}`, left + 3, y + 16.5);
+      if (params.gstin.trim()) {
+        pdf.text(`GSTIN: ${params.gstin.trim()}`, left + 3, y + 21.8);
       }
-      pdf.text(address || '—', left + width / 2 + 3, y + 11, { maxWidth: 88 });
-      pdf.text(`Place of Supply: ${place || '—'}`, left + width / 2 + 3, y + 21.8);
+      pdf.text(params.address || '—', left + width / 2 + 3, y + 11, { maxWidth: 88 });
+      pdf.text(`Place of Supply: ${params.place || '—'}`, left + width / 2 + 3, y + 21.8);
       y += 24;
 
       // QUOTATION banner (single filled rect, then stroke & dark readable text)
@@ -700,7 +878,7 @@ export const QuotationPage: React.FC<{
       pdf.text('QUOTATION', left + width / 2, y + 5.8, { align: 'center' });
       y += 8.5;
 
-      // Items header (fill entire header strip first, then draw borders & text cleanly so pdf.text never turns subsequent cells black)
+      // Items header
       const cols = [13, 61, 15, 24, 14, 26, 13, 24];
       const headers = ['SR', 'ITEM', 'UNIT', 'RATE/ITEM', 'QTY', 'TAXABLE', 'GST', 'AMOUNT'];
       pdf.setFillColor(226, 232, 240);
@@ -722,7 +900,7 @@ export const QuotationPage: React.FC<{
       pdf.setFontSize(9.5);
       pdf.setDrawColor(75, 85, 99);
       pdf.setTextColor(15, 23, 42);
-      validRows.forEach((r, idx) => {
+      params.rows.forEach((r, idx) => {
         const descLines = pdf.splitTextToSize(r.desc, cols[1] - 4) as string[];
         const rowH = Math.max(8.5, descLines.length * 4.6 + 3.5);
         if (y + rowH > 265) {
@@ -769,13 +947,13 @@ export const QuotationPage: React.FC<{
       pdf.setTextColor(15, 23, 42);
       pdf.rect(totX, y, totW, 7.2, 'S');
       pdf.text('Taxable Amount', totX + 3, y + 5);
-      pdf.text(baseSum.toFixed(2), totX + totW - 3, y + 5, { align: 'right' });
+      pdf.text(params.baseSum.toFixed(2), totX + totW - 3, y + 5, { align: 'right' });
       y += 7.2;
 
       pdf.setFont('helvetica', 'normal');
       pdf.setFontSize(9.5);
-      gstSlabs.forEach((rate) => {
-        const slabBase = validRows.filter((r) => r.gst === rate).reduce((s, r) => s + r.base, 0);
+      slabs.forEach((rate) => {
+        const slabBase = params.rows.filter((r) => r.gst === rate).reduce((s, r) => s + r.base, 0);
         const halfTax = (slabBase * rate) / 200;
         pdf.rect(totX, y, totW, 6.8, 'S');
         pdf.text(`SGST ${(rate / 2).toFixed(2)}%`, totX + 3, y + 4.8);
@@ -795,7 +973,7 @@ export const QuotationPage: React.FC<{
       pdf.setFontSize(11);
       pdf.setTextColor(15, 23, 42);
       pdf.text('GRAND TOTAL', totX + 3, y + 5.8);
-      pdf.text(grandTotal.toFixed(2), totX + totW - 3, y + 5.8, { align: 'right' });
+      pdf.text(params.grandTotal.toFixed(2), totX + totW - 3, y + 5.8, { align: 'right' });
       y += 13;
 
       // Amount in words
@@ -803,15 +981,15 @@ export const QuotationPage: React.FC<{
       pdf.setFontSize(10);
       pdf.setTextColor(15, 23, 42);
       pdf.text(
-        `Total amount in words: INR ${numberToWordsINR(Math.round(grandTotal))} Only.`,
+        `Total amount in words: INR ${numberToWordsINR(Math.round(params.grandTotal))} Only.`,
         left + width / 2,
         y,
         { align: 'center', maxWidth: 184 }
       );
-      y += 11;
+      y += 13;
 
-      // Bank Details & Signature
-      const bankY = Math.max(y, 182);
+      // Bank Details & Authorized Signatory (with optional realistic stamp)
+      const bankY = Math.max(y, 184);
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(10.5);
       pdf.setTextColor(15, 23, 42);
@@ -832,6 +1010,23 @@ export const QuotationPage: React.FC<{
 
       pdf.setDrawColor(55, 65, 81);
       pdf.line(left + 132, bankY + 25, left + 182, bankY + 25);
+
+      if (params.includeStamp) {
+        try {
+          const stamp = stampAsset || (await getTransparentStampDataUrl());
+          if (stamp) {
+            const stampW = 48;
+            const stampH = stampW * stamp.aspectRatio;
+            // Shift slightly left so circular seal sits naturally centered above "Authorized Signatory"
+            const stampX = left + 131;
+            const stampY = bankY + 27 - stampH;
+            pdf.addImage(stamp.dataUrl, 'PNG', stampX, stampY, stampW, stampH, undefined, 'FAST');
+          }
+        } catch {
+          // continue without stamp if unavailable
+        }
+      }
+
       pdf.setFontSize(9.5);
       pdf.setTextColor(15, 23, 42);
       pdf.text('Authorized Signatory', left + 157, bankY + 30.5, { align: 'center' });
@@ -852,11 +1047,91 @@ export const QuotationPage: React.FC<{
         pdf.text(`${k}: ${v}`, left + 4, termsY + 6.2 + idx * 5.6, { maxWidth: 182 });
       });
 
-      pdf.save(`${quoteNo.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`);
+      pdf.save(`${params.quoteNo.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`);
       onNotify('Quotation PDF downloaded');
     } catch (err) {
       console.error(err);
       onNotify('Could not generate PDF. Try Print Preview instead.');
+    }
+  };
+
+  const handleDownloadPDF = async () => {
+    if (!validateQuote()) return;
+    void persistQuotation({ silent: true });
+    await generateAndSavePdf({
+      branch,
+      quoteType,
+      quoteNo,
+      formattedDate,
+      party,
+      mobile,
+      address,
+      gstin,
+      place,
+      includeStamp,
+      rows: validRows,
+      baseSum,
+      grandTotal,
+    });
+  };
+
+  const handleDownloadSavedQuotePDF = async (q: SavedQuotation) => {
+    const qRows = (q.rows || []).map((r, i) => {
+      const eff = r.rate * (1 - (r.discountPct || 0) / 100);
+      const base = eff * (r.qty || 0);
+      const tax = (base * (r.gst || 0)) / 100;
+      return { ...r, id: i + 1, effectiveRate: eff, base, tax, total: base + tax };
+    });
+    const qBase = qRows.reduce((s, r) => s + r.base, 0);
+    const qGrand = qRows.reduce((s, r) => s + r.total, 0);
+    const qDate = q.quoteDate.includes('-') ? q.quoteDate.split('-').reverse().join('/') : q.quoteDate;
+    await generateAndSavePdf({
+      branch: q.branch,
+      quoteType: q.quoteType,
+      quoteNo: q.quoteNo,
+      formattedDate: qDate,
+      party: q.party,
+      mobile: q.phone,
+      address: q.address,
+      gstin: q.gstin,
+      place: q.place,
+      includeStamp: q.includeStamp !== false,
+      rows: qRows,
+      baseSum: qBase,
+      grandTotal: qGrand,
+    });
+  };
+
+  const handleToggleSavedQuoteStamp = async (q: SavedQuotation) => {
+    const current = q.includeStamp !== false;
+    const next = !current;
+    setTogglingStampId(q.id);
+    // Update UI immediately so preview responds instantly
+    setViewingQuote((prev) => (prev && prev.id === q.id ? { ...prev, includeStamp: next } : prev));
+    setSavedQuotes((prev) =>
+      prev.map((item) => (item.id === q.id ? { ...item, includeStamp: next } : item))
+    );
+    if (editingQuoteId === q.id) {
+      setIncludeStamp(next);
+    }
+    try {
+      await updateDoc(doc(db, 'quotations', q.id), {
+        includeStamp: next,
+        updatedAt: serverTimestamp(),
+      });
+      onNotify(next ? 'Authorized Signatory stamp added.' : 'Authorized Signatory stamp removed.');
+    } catch (err) {
+      // Revert if write fails
+      setViewingQuote((prev) => (prev && prev.id === q.id ? { ...prev, includeStamp: current } : prev));
+      setSavedQuotes((prev) =>
+        prev.map((item) => (item.id === q.id ? { ...item, includeStamp: current } : item))
+      );
+      if (editingQuoteId === q.id) {
+        setIncludeStamp(current);
+      }
+      onNotify(formatFirestoreWriteError(err));
+    } finally {
+      setTogglingStampId(null);
     }
   };
 
@@ -1378,50 +1653,70 @@ export const QuotationPage: React.FC<{
         )}
       </div>
 
-      <div className="flex flex-wrap gap-2.5">
-        <button
-          type="button"
-          onClick={handleDownloadPDF}
-          disabled={savingQuote}
-          className="rounded-[10px] bg-[#347ee8] px-4 py-2.5 text-sm font-bold text-white shadow hover:bg-[#276ad1] disabled:opacity-60"
-        >
-          Download Quotation PDF
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            if (validateQuote()) {
-              void persistQuotation({ silent: true });
-              setPreviewOpen(true);
-            }
-          }}
-          className="rounded-[10px] bg-[#e9eef7] px-4 py-2.5 text-sm font-bold text-[#26364b] hover:bg-[#dce4f2]"
-        >
-          Print Preview
-        </button>
-        <button
-          type="button"
-          disabled={savingQuote}
-          onClick={() => {
-            if (validateQuote()) {
-              void persistQuotation();
-            }
-          }}
-          className="inline-flex items-center gap-1.5 rounded-[10px] bg-[#16a34a] px-4 py-2.5 text-sm font-bold text-white shadow hover:bg-[#15803d] disabled:opacity-60"
-        >
-          <Save className="h-4 w-4" />
-          {savingQuote ? 'Saving…' : editingQuoteId ? 'Update Quotation' : 'Save Quotation'}
-        </button>
-        {editingQuoteId && (
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2.5">
           <button
             type="button"
-            onClick={handleResetNewQuote}
-            className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#d6dfe9] bg-white px-4 py-2.5 text-sm font-bold text-[#334155] hover:bg-[#f8fafc]"
+            onClick={handleDownloadPDF}
+            disabled={savingQuote}
+            className="rounded-[10px] bg-[#347ee8] px-4 py-2.5 text-sm font-bold text-white shadow hover:bg-[#276ad1] disabled:opacity-60"
           >
-            <Plus className="h-4 w-4" />
-            New Quotation
+            Download Quotation PDF
           </button>
-        )}
+          <button
+            type="button"
+            onClick={() => {
+              if (validateQuote()) {
+                void persistQuotation({ silent: true });
+                setPreviewOpen(true);
+              }
+            }}
+            className="rounded-[10px] bg-[#e9eef7] px-4 py-2.5 text-sm font-bold text-[#26364b] hover:bg-[#dce4f2]"
+          >
+            Print Preview
+          </button>
+          <button
+            type="button"
+            disabled={savingQuote}
+            onClick={() => {
+              if (validateQuote()) {
+                void persistQuotation();
+              }
+            }}
+            className="inline-flex items-center gap-1.5 rounded-[10px] bg-[#16a34a] px-4 py-2.5 text-sm font-bold text-white shadow hover:bg-[#15803d] disabled:opacity-60"
+          >
+            <Save className="h-4 w-4" />
+            {savingQuote ? 'Saving…' : editingQuoteId ? 'Update Quotation' : 'Save Quotation'}
+          </button>
+          {editingQuoteId && (
+            <button
+              type="button"
+              onClick={handleResetNewQuote}
+              className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#d6dfe9] bg-white px-4 py-2.5 text-sm font-bold text-[#334155] hover:bg-[#f8fafc]"
+            >
+              <Plus className="h-4 w-4" />
+              New Quotation
+            </button>
+          )}
+        </div>
+
+        <label className="inline-flex cursor-pointer select-none items-center gap-2 rounded-[10px] border border-[#cfe0f7] bg-[#f4f8ff] px-3 py-2 text-xs font-bold text-[#1e3a5f] transition hover:bg-[#eaf2ff]">
+          <input
+            type="checkbox"
+            checked={includeStamp}
+            onChange={(e) => setIncludeStamp(e.target.checked)}
+            className="h-4 w-4 accent-[#1d4ed8]"
+          />
+          <Stamp className="h-3.5 w-3.5 text-[#1d4ed8]" />
+          <span>Authorised Stamp</span>
+          <span
+            className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
+              includeStamp ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-600'
+            }`}
+          >
+            {includeStamp ? 'ON' : 'OFF'}
+          </span>
+        </label>
       </div>
 
       {/* Saved Quotations List */}
@@ -1712,14 +2007,36 @@ export const QuotationPage: React.FC<{
           }}
         >
           <div className="ae-quote-paper mx-auto max-w-[205mm] rounded-xl bg-white p-6 text-[#111] shadow-2xl">
-            <div className="no-print mb-4 flex justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="rounded-lg bg-[#347ee8] px-4 py-2 text-xs font-bold text-white"
-              >
-                Print / Save PDF
-              </button>
+            <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="rounded-lg bg-[#347ee8] px-4 py-2 text-xs font-bold text-white hover:bg-[#276ad1]"
+                >
+                  Print / Save PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadPDF()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#cfe0f7] bg-[#eef5ff] px-3.5 py-2 text-xs font-bold text-[#1d4ed8] hover:bg-[#dcebff]"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIncludeStamp((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-bold transition ${
+                    includeStamp
+                      ? 'border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100'
+                      : 'border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  <Stamp className="h-3.5 w-3.5" />
+                  {includeStamp ? 'Remove Stamp' : 'Add Stamp'}
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => setPreviewOpen(false)}
@@ -1845,8 +2162,19 @@ export const QuotationPage: React.FC<{
                 <div>IFSC Code: {BANK_DETAILS.ifsc}</div>
                 <div>Branch: {BANK_DETAILS.branch}</div>
               </div>
-              <div className="w-48 text-center">
-                <div className="border-t border-[#333] pt-1 font-semibold">Authorized Signatory</div>
+              <div className="relative w-52 pt-16 text-center">
+                {includeStamp && (
+                  <img
+                    src={stampAsset?.dataUrl || STAMP_IMAGE_PATH}
+                    alt="Authorized Signatory Stamp"
+                    className={`pointer-events-none absolute bottom-4 left-1/2 w-[48mm] max-w-none -translate-x-[53%] select-none object-contain ${
+                      stampAsset ? 'opacity-95' : 'mix-blend-multiply opacity-90'
+                    }`}
+                  />
+                )}
+                <div className="relative border-t border-[#333] pt-1 font-semibold">
+                  Authorized Signatory
+                </div>
               </div>
             </div>
 
@@ -1913,6 +2241,27 @@ export const QuotationPage: React.FC<{
                     className="rounded-lg bg-[#347ee8] px-4 py-2 text-xs font-bold text-white hover:bg-[#276ad1]"
                   >
                     Print / Save PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDownloadSavedQuotePDF(viewingQuote)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#cfe0f7] bg-[#eef5ff] px-3.5 py-2 text-xs font-bold text-[#1d4ed8] hover:bg-[#dcebff]"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Download PDF
+                  </button>
+                  <button
+                    type="button"
+                    disabled={togglingStampId === viewingQuote.id}
+                    onClick={() => void handleToggleSavedQuoteStamp(viewingQuote)}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-3.5 py-2 text-xs font-bold transition disabled:opacity-60 ${
+                      viewingQuote.includeStamp !== false
+                        ? 'border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100'
+                        : 'border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    <Stamp className="h-3.5 w-3.5" />
+                    {viewingQuote.includeStamp !== false ? 'Remove Stamp' : 'Add Stamp'}
                   </button>
                   <button
                     type="button"
@@ -2050,8 +2399,19 @@ export const QuotationPage: React.FC<{
                   <div>IFSC Code: {BANK_DETAILS.ifsc}</div>
                   <div>Branch: {BANK_DETAILS.branch}</div>
                 </div>
-                <div className="w-48 text-center">
-                  <div className="border-t border-[#333] pt-1 font-semibold">Authorized Signatory</div>
+                <div className="relative w-52 pt-16 text-center">
+                  {viewingQuote.includeStamp !== false && (
+                    <img
+                      src={stampAsset?.dataUrl || STAMP_IMAGE_PATH}
+                      alt="Authorized Signatory Stamp"
+                      className={`pointer-events-none absolute bottom-4 left-1/2 w-[48mm] max-w-none -translate-x-[53%] select-none object-contain ${
+                        stampAsset ? 'opacity-95' : 'mix-blend-multiply opacity-90'
+                      }`}
+                    />
+                  )}
+                  <div className="relative border-t border-[#333] pt-1 font-semibold">
+                    Authorized Signatory
+                  </div>
                 </div>
               </div>
 
