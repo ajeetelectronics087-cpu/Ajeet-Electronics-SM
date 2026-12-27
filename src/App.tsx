@@ -66,6 +66,7 @@ import {
   createEmptyBranchStats,
   getBranchLabel,
   getBranchShortLabel,
+  isSyntheticMobileEmail,
   makeSafeDocId,
   maskEmailAddress,
   normalizeBranch,
@@ -233,6 +234,7 @@ export default function App() {
   const authHistoryGuardedRef = useRef(false);
   const reloginCheckDoneRef = useRef(false);
   const resetLookupSyncedRef = useRef<Set<string>>(new Set());
+  const sessionConfirmedRef = useRef<string | null>(null);
 
   // Hydrate saved Light / Dark Theme on mount
   useEffect(() => {
@@ -262,7 +264,11 @@ export default function App() {
   const smsLinkingRef = useRef(false);
 
   const isUserAccountVerified = useCallback(
-    (user: User | null) => Boolean(user && (user.emailVerified || user.phoneNumber)),
+    (user: User | null) =>
+      Boolean(
+        user &&
+          (user.emailVerified || user.phoneNumber || isSyntheticMobileEmail(user.email))
+      ),
     []
   );
 
@@ -594,43 +600,81 @@ export default function App() {
   );
   const isAdmin = Boolean(isApprovedMember && userProfile?.role === 'Admin');
 
-  // Record login history & active session once per verified approved session
+  // Record login history & active session once per verified approved session,
+  // and listen in real time to this device's session doc (Facebook-style remote logout)
   useEffect(() => {
     if (!authReady || !firebaseUser || !isApprovedMember || !userProfile) return;
     const sessionId = getOrCreateLocalSessionId();
     const recordKey = `${firebaseUser.uid}:${sessionId}`;
-    if (recordedLoginSessionRef.current === recordKey) return;
-    recordedLoginSessionRef.current = recordKey;
+    let cancelled = false;
 
     const method = firebaseUser.providerData.some((p) => p.providerId === 'google.com')
       ? 'Google Sign-In'
       : firebaseUser.providerData.some((p) => p.providerId === 'phone')
         ? 'Phone OTP'
-        : 'Email / Password';
+        : isSyntheticMobileEmail(firebaseUser.email)
+          ? 'Mobile / Password'
+          : 'Email / Password';
 
-    void recordLoginHistory({
-      uid: firebaseUser.uid,
-      name: userProfile.name || userProfile.email,
-      email: userProfile.email || firebaseUser.email || '',
-      role: userProfile.role,
-      method,
-      branch: selectedBranch,
-    });
-    void upsertActiveSession({
-      sessionId,
-      uid: firebaseUser.uid,
-      name: userProfile.name || userProfile.email,
-      email: userProfile.email || firebaseUser.email || '',
-      role: userProfile.role,
-      branch: selectedBranch,
-    });
-    if (userProfile.email || firebaseUser.email) {
+    const ensureSession = async () => {
+      if (recordedLoginSessionRef.current !== recordKey) {
+        recordedLoginSessionRef.current = recordKey;
+        void recordLoginHistory({
+          uid: firebaseUser.uid,
+          name: userProfile.name || userProfile.email || userProfile.mobile || 'User',
+          email: userProfile.email || (isSyntheticMobileEmail(firebaseUser.email) ? '' : firebaseUser.email || ''),
+          role: userProfile.role,
+          method,
+          branch: selectedBranch,
+        });
+      }
+      await upsertActiveSession({
+        sessionId,
+        uid: firebaseUser.uid,
+        name: userProfile.name || userProfile.email || userProfile.mobile || 'User',
+        email: userProfile.email || (isSyntheticMobileEmail(firebaseUser.email) ? '' : firebaseUser.email || ''),
+        role: userProfile.role,
+        branch: selectedBranch,
+      });
+      if (!cancelled) {
+        sessionConfirmedRef.current = recordKey;
+      }
+    };
+
+    void ensureSession();
+
+    const unsubSession = onSnapshot(
+      doc(db, 'userSessions', sessionId),
+      (snap) => {
+        if (cancelled) return;
+        if (snap.exists()) {
+          const data = snap.data() as { active?: boolean } | undefined;
+          if (data?.active === false) {
+            void signOutRef.current(true, 'Aapka session Security Settings se remove kar diya gaya hai, isliye aap logout ho gaye hain.');
+            return;
+          }
+          sessionConfirmedRef.current = recordKey;
+        } else if (sessionConfirmedRef.current === recordKey) {
+          void signOutRef.current(true, 'Aapka session Security Settings se remove kar diya gaya hai, isliye aap logout ho gaye hain.');
+        }
+      },
+      () => {
+        // Non-blocking: ignore transient offline errors on session watch
+      }
+    );
+
+    if (userProfile.email && !isSyntheticMobileEmail(userProfile.email)) {
       void syncResetLookupRecord(
         firebaseUser.uid,
-        (userProfile.email || firebaseUser.email || '').trim().toLowerCase(),
+        userProfile.email.trim().toLowerCase(),
         true
       );
     }
+
+    return () => {
+      cancelled = true;
+      unsubSession();
+    };
   }, [authReady, firebaseUser, isApprovedMember, userProfile, selectedBranch]);
 
   // Lightweight single-doc listeners for Dashboard branchStats, company profile & app settings
@@ -825,7 +869,10 @@ export default function App() {
   );
 
   const handleOpenDashboardMetric = useCallback(
-    (metric: DashboardMetricPage) => {
+    (
+      metric: DashboardMetricPage,
+      range?: { customFrom?: string; customTo?: string }
+    ) => {
       if (metric === 'total') {
         setStockFilterCat('');
         setStockQuickMode('all');
@@ -849,6 +896,26 @@ export default function App() {
         showPage('history');
       } else if (metric === 'monthlyPurchase') {
         setHistoryQuickFilter({ type: 'IN', category: '', dateScope: 'month', payment: '' });
+        showPage('history');
+      } else if (metric === 'customSales') {
+        setHistoryQuickFilter({
+          type: 'OUT',
+          category: '',
+          dateScope: 'custom',
+          customFrom: range?.customFrom,
+          customTo: range?.customTo,
+          payment: '',
+        });
+        showPage('history');
+      } else if (metric === 'customPurchase') {
+        setHistoryQuickFilter({
+          type: 'IN',
+          category: '',
+          dateScope: 'custom',
+          customFrom: range?.customFrom,
+          customTo: range?.customTo,
+          payment: '',
+        });
         showPage('history');
       } else if (metric === 'pendingPayments') {
         setHistoryQuickFilter({ type: '', category: '', dateScope: '', payment: 'pending' });
@@ -1242,15 +1309,19 @@ export default function App() {
     }
   };
 
-  const handleSignOut = async () => {
+  const handleSignOut = async (skipSessionDelete = false, reasonMessage?: string) => {
     const sid = getOrCreateLocalSessionId();
+    sessionConfirmedRef.current = null;
     try {
       window.localStorage.removeItem('ae_must_relogin');
+      window.sessionStorage.removeItem('ae_session_id');
     } catch {
       // Ignore storage errors
     }
     authHistoryGuardedRef.current = false;
-    await removeActiveSession(sid);
+    if (!skipSessionDelete) {
+      await removeActiveSession(sid);
+    }
     recordedLoginSessionRef.current = null;
     await signOut(auth);
     setIsEmailVerified(false);
@@ -1260,6 +1331,9 @@ export default function App() {
     setBranchMenuOpen(false);
     setIdleCountdownSec(null);
     setSplashVisible(false);
+    if (reasonMessage) {
+      notify(reasonMessage);
+    }
   };
 
   const signOutRef = useRef(handleSignOut);
@@ -3582,7 +3656,7 @@ export default function App() {
           onResendVerification={handleResendVerification}
           onReloadVerification={handleReloadVerification}
           onSubmitStaffRequest={handleSubmitStaffRequest}
-          onSignOut={handleSignOut}
+          onSignOut={() => handleSignOut()}
           onNotify={notify}
         />
       ) : (
@@ -3710,11 +3784,11 @@ export default function App() {
 
                 <div className="flex shrink-0 items-center gap-2 text-[#5e6b7b] sm:gap-3">
                   <span className="hidden text-sm font-medium lg:inline">
-                    👤 {userProfile?.name || userProfile?.email} ({userProfile?.role})
+                    👤 {userProfile?.name || userProfile?.email || userProfile?.mobile || 'User'} ({userProfile?.role})
                   </span>
                   <button
                     type="button"
-                    onClick={handleSignOut}
+                    onClick={() => void handleSignOut()}
                     className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-rose-200 bg-rose-50 px-3 text-xs font-bold text-rose-700 hover:bg-rose-100 sm:px-3.5 sm:text-sm"
                   >
                     <span>↗</span>

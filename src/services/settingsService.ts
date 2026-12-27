@@ -36,7 +36,9 @@ import {
   Vendor,
   buildProductKey,
   clampStr,
+  isSyntheticMobileEmail,
   makeSafeDocId,
+  makeSyntheticMobileEmail,
   normalizeBranch,
   normalizePhoneNumber,
   todayISO,
@@ -302,15 +304,73 @@ export async function removeActiveSession(sessionId: string): Promise<void> {
   }
 }
 
+const LOGIN_HISTORY_RETENTION_MS = 24 * 60 * 60 * 1000;
+
+function extractTimestampMs(raw: unknown): number {
+  if (!raw) return 0;
+  if (typeof raw === 'object' && raw !== null) {
+    if ('toMillis' in raw && typeof (raw as { toMillis?: unknown }).toMillis === 'function') {
+      return Number((raw as { toMillis: () => number }).toMillis()) || 0;
+    }
+    if ('seconds' in raw && typeof (raw as { seconds?: unknown }).seconds === 'number') {
+      return (raw as { seconds: number }).seconds * 1000;
+    }
+  }
+  if (raw instanceof Date) return raw.getTime();
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  return 0;
+}
+
+export async function pruneExpiredLoginHistory(): Promise<number> {
+  try {
+    const cutoffMs = Date.now() - LOGIN_HISTORY_RETENTION_MS;
+    const q = query(
+      collection(db, 'loginHistory'),
+      orderBy('timestamp', 'asc'),
+      limit(250)
+    );
+    const snap = await getDocs(q);
+    const expiredIds = snap.docs
+      .filter((d) => {
+        const ms = extractTimestampMs(d.data()?.timestamp);
+        return ms > 0 && ms < cutoffMs;
+      })
+      .map((d) => d.id);
+
+    if (expiredIds.length === 0) return 0;
+
+    let deleted = 0;
+    for (let i = 0; i < expiredIds.length; i += 400) {
+      const chunk = expiredIds.slice(i, i + 400);
+      const batch = writeBatch(db);
+      for (const id of chunk) {
+        batch.delete(doc(db, 'loginHistory', id));
+      }
+      await batch.commit();
+      deleted += chunk.length;
+    }
+    return deleted;
+  } catch (err) {
+    console.warn('Login history 24h cleanup skipped:', err);
+    return 0;
+  }
+}
+
 export async function fetchLoginHistory(maxItems = 100): Promise<LoginHistoryEntry[]> {
   try {
+    const cutoffMs = Date.now() - LOGIN_HISTORY_RETENTION_MS;
     const q = query(
       collection(db, 'loginHistory'),
       orderBy('timestamp', 'desc'),
       limit(Math.min(300, Math.max(10, maxItems)))
     );
     const snap = await getDocs(q);
-    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<LoginHistoryEntry, 'id'>) }));
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<LoginHistoryEntry, 'id'>) }))
+      .filter((entry) => {
+        const ms = extractTimestampMs(entry.timestamp);
+        return ms === 0 || ms >= cutoffMs;
+      });
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'loginHistory');
   }
@@ -324,7 +384,9 @@ export async function fetchActiveSessions(maxItems = 100): Promise<UserSessionEn
       limit(Math.min(200, Math.max(10, maxItems)))
     );
     const snap = await getDocs(q);
-    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<UserSessionEntry, 'id'>) }));
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<UserSessionEntry, 'id'>) }))
+      .filter((s) => s.active !== false);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'userSessions');
   }
@@ -332,6 +394,12 @@ export async function fetchActiveSessions(maxItems = 100): Promise<UserSessionEn
 
 export async function terminateUserSession(sessionId: string): Promise<void> {
   try {
+    // First mark active: false so any online device's real-time listener immediately logs out
+    await updateDoc(doc(db, 'userSessions', sessionId), {
+      active: false,
+      revokedAt: serverTimestamp(),
+    }).catch(() => {});
+    // Then remove the session record cleanly so offline devices also log out on reconnect
     await deleteDoc(doc(db, 'userSessions', sessionId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `userSessions/${sessionId}`);
@@ -350,15 +418,24 @@ export async function createUserByAdmin(params: {
   permissions: UserPermissions;
 }): Promise<UserProfile> {
   const cleanName = clampStr(params.name, BLUEPRINT_LIMITS.NAME_MAX);
-  const cleanEmail = clampStr(params.email, BLUEPRINT_LIMITS.EMAIL_MAX).toLowerCase();
+  const rawEmail = clampStr(params.email, BLUEPRINT_LIMITS.EMAIL_MAX).toLowerCase();
   const cleanMobile = params.mobile ? normalizePhoneNumber(params.mobile) : '';
+  const hasRealEmail = rawEmail.length > 0 && !isSyntheticMobileEmail(rawEmail);
 
   if (!cleanName) throw new Error('Full name is required.');
-  if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Enter a valid email address.');
-  if (params.password.length < 6) throw new Error('Initial password must be at least 6 characters.');
-  if (cleanMobile && !BLUEPRINT_LIMITS.MOBILE_REGEX.test(cleanMobile)) {
-    throw new Error('Enter a valid 10-digit mobile number or leave it blank.');
+  if (hasRealEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+    throw new Error('Enter a valid email address or leave email blank.');
   }
+  if (cleanMobile && !BLUEPRINT_LIMITS.MOBILE_REGEX.test(cleanMobile)) {
+    throw new Error('Enter a valid 10-digit mobile number.');
+  }
+  if (!hasRealEmail && !BLUEPRINT_LIMITS.MOBILE_REGEX.test(cleanMobile)) {
+    throw new Error('Email is optional, please enter a 10-digit mobile number to create the account.');
+  }
+  if (params.password.length < 6) throw new Error('Initial password must be at least 6 characters.');
+
+  const authEmail = hasRealEmail ? rawEmail : makeSyntheticMobileEmail(cleanMobile);
+  const storedEmail = hasRealEmail ? rawEmail : '';
 
   const secondaryAppName = `ae_user_creator_${Date.now()}`;
   const secondaryApp = initializeApp(firebaseConfig, secondaryAppName);
@@ -366,12 +443,14 @@ export async function createUserByAdmin(params: {
   let newUid = '';
 
   try {
-    const cred = await createUserWithEmailAndPassword(secondaryAuth, cleanEmail, params.password);
+    const cred = await createUserWithEmailAndPassword(secondaryAuth, authEmail, params.password);
     newUid = cred.user.uid;
-    try {
-      await sendEmailVerification(cred.user);
-    } catch {
-      // Verification email best-effort
+    if (hasRealEmail) {
+      try {
+        await sendEmailVerification(cred.user);
+      } catch {
+        // Verification email best-effort
+      }
     }
     await signOut(secondaryAuth);
   } finally {
@@ -383,7 +462,7 @@ export async function createUserByAdmin(params: {
   batch.set(doc(db, 'users', newUid), {
     uid: newUid,
     name: cleanName,
-    email: cleanEmail,
+    email: storedEmail,
     mobile: cleanMobile,
     role: params.role,
     approved: true,
@@ -397,7 +476,7 @@ export async function createUserByAdmin(params: {
   if (params.role === 'Admin') {
     batch.set(doc(db, 'admins', newUid), {
       uid: newUid,
-      email: cleanEmail,
+      email: storedEmail,
       name: cleanName,
       mobile: cleanMobile,
       createdAt: serverTimestamp(),
@@ -412,16 +491,18 @@ export async function createUserByAdmin(params: {
       createdAt: serverTimestamp(),
     });
     batch.set(doc(db, 'phone_lookup', cleanMobile), {
-      email: cleanEmail,
+      email: authEmail,
       uid: newUid,
     });
   }
 
-  const emailHash = await hashEmailForResetLookup(cleanEmail);
-  batch.set(doc(db, 'reset_lookup', emailHash), {
-    active: true,
-    uid: newUid,
-  });
+  if (hasRealEmail) {
+    const emailHash = await hashEmailForResetLookup(rawEmail);
+    batch.set(doc(db, 'reset_lookup', emailHash), {
+      active: true,
+      uid: newUid,
+    });
+  }
 
   try {
     await batch.commit();
@@ -432,7 +513,7 @@ export async function createUserByAdmin(params: {
   return {
     uid: newUid,
     name: cleanName,
-    email: cleanEmail,
+    email: storedEmail,
     mobile: cleanMobile,
     role: params.role,
     approved: true,
@@ -492,6 +573,11 @@ export async function updateUserByAdmin(params: {
     batch.delete(doc(db, 'phone_lookup', prevMobile));
   }
   if (BLUEPRINT_LIMITS.MOBILE_REGEX.test(cleanMobile)) {
+    const targetEmail = (params.target.email || '').trim().toLowerCase();
+    const lookupEmail =
+      targetEmail && !isSyntheticMobileEmail(targetEmail)
+        ? targetEmail
+        : makeSyntheticMobileEmail(prevMobile || cleanMobile);
     batch.set(doc(db, 'mobileClaims', cleanMobile), {
       mobile: cleanMobile,
       uid: params.target.uid,
@@ -499,14 +585,18 @@ export async function updateUserByAdmin(params: {
       createdAt: serverTimestamp(),
     });
     batch.set(doc(db, 'phone_lookup', cleanMobile), {
-      email: params.target.email.toLowerCase(),
+      email: lookupEmail,
       uid: params.target.uid,
     });
   }
 
-  if (params.target.email && params.target.email.includes('@')) {
+  if (
+    params.target.email &&
+    params.target.email.includes('@') &&
+    !isSyntheticMobileEmail(params.target.email)
+  ) {
     const emailHash = await hashEmailForResetLookup(params.target.email);
-    const isActiveForReset = !nextDisabled && (nextDisabled ? false : params.target.approved);
+    const isActiveForReset = !nextDisabled && params.target.approved;
     if (isActiveForReset) {
       batch.set(doc(db, 'reset_lookup', emailHash), {
         active: true,
@@ -538,7 +628,11 @@ export async function deleteUserRecordByAdmin(target: UserProfile): Promise<void
     batch.delete(doc(db, 'mobileClaims', cleanMobile));
     batch.delete(doc(db, 'phone_lookup', cleanMobile));
   }
-  if (target.email && target.email.includes('@')) {
+  if (
+    target.email &&
+    target.email.includes('@') &&
+    !isSyntheticMobileEmail(target.email)
+  ) {
     const emailHash = await hashEmailForResetLookup(target.email);
     batch.delete(doc(db, 'reset_lookup', emailHash));
   }

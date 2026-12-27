@@ -29,6 +29,7 @@ import {
   UserRole,
   clampStr,
   formatFirestoreDate,
+  isSyntheticMobileEmail,
 } from '../types/inventory';
 import {
   ActivityAction,
@@ -56,9 +57,11 @@ import {
   fetchActiveSessions,
   fetchDamagedStock,
   fetchLoginHistory,
+  getOrCreateLocalSessionId,
   importProductsSkipDuplicates,
   logActivity,
   parseProductImportFile,
+  pruneExpiredLoginHistory,
   sendUserPasswordReset,
   terminateUserSession,
   updateDamagedStockStatus,
@@ -262,14 +265,16 @@ export const UserManagementSection: React.FC<{
         role: newRole,
         permissions: newPerms,
       });
+      const userIdentifier = created.email || created.mobile || 'mobile-only';
       await logActivity({
         actor,
         action: 'User Created',
-        productName: `${created.name} (${created.email})`,
+        productName: `${created.name} (${userIdentifier})`,
         previousValue: 'None',
         updatedValue: `Role: ${created.role}, Active`,
         branch,
       });
+      const hadRealEmail = Boolean(created.email && !isSyntheticMobileEmail(created.email));
       setNewName('');
       setNewEmail('');
       setNewMobile('');
@@ -278,7 +283,11 @@ export const UserManagementSection: React.FC<{
       setNewPerms({ ...DEFAULT_ROLE_PERMISSIONS.Staff });
       setShowAddForm(false);
       await onRefreshUsers();
-      onNotify(`User ${created.name} created successfully. Verification email sent.`);
+      onNotify(
+        hadRealEmail
+          ? `User ${created.name} created successfully. Verification email sent.`
+          : `User ${created.name} created! Login mobile number (${created.mobile}) aur password se hoga.`
+      );
     } catch (err) {
       onNotify(formatFirestoreWriteError(err));
     } finally {
@@ -458,19 +467,19 @@ export const UserManagementSection: React.FC<{
               className="rounded-[10px] border border-[#dfe5ed] bg-white px-3 py-2 text-sm"
             />
             <input
-              required
               type="email"
               maxLength={BLUEPRINT_LIMITS.EMAIL_MAX}
-              placeholder="Email Address *"
+              placeholder="Email Address (optional)"
               value={newEmail}
               onChange={(e) => setNewEmail(e.target.value)}
               className="rounded-[10px] border border-[#dfe5ed] bg-white px-3 py-2 text-sm"
             />
             <input
+              required={!newEmail.trim()}
               type="tel"
               inputMode="numeric"
               maxLength={10}
-              placeholder="10-digit Mobile (optional)"
+              placeholder={newEmail.trim() ? '10-digit Mobile (optional)' : '10-digit Mobile Number *'}
               value={newMobile}
               onChange={(e) => setNewMobile(e.target.value.replace(/\D/g, '').slice(0, 10))}
               className="rounded-[10px] border border-[#dfe5ed] bg-white px-3 py-2 text-sm"
@@ -554,7 +563,11 @@ export const UserManagementSection: React.FC<{
                 <tr key={u.uid} className="hover:bg-[#f9fbfd]">
                   <td className="px-4 py-3">
                     <div className="font-bold text-[#1e293b]">{u.name || 'Unnamed'}</div>
-                    <div className="text-xs text-[#64748b]">{u.email}</div>
+                    <div className="text-xs text-[#64748b]">
+                      {u.email && !isSyntheticMobileEmail(u.email)
+                        ? u.email
+                        : 'Mobile login only (no email)'}
+                    </div>
                   </td>
                   <td className="px-4 py-3 text-xs text-[#475569]">{u.mobile || '-'}</td>
                   <td className="px-4 py-3">
@@ -592,14 +605,16 @@ export const UserManagementSection: React.FC<{
                       >
                         <Pencil className="h-3 w-3" /> Edit
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => handleResetPassword(u)}
-                        title="Send Firebase password reset email"
-                        className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100"
-                      >
-                        <KeyRound className="h-3 w-3" /> Reset
-                      </button>
+                      {u.email && !isSyntheticMobileEmail(u.email) && (
+                        <button
+                          type="button"
+                          onClick={() => handleResetPassword(u)}
+                          title="Send Firebase password reset email"
+                          className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100"
+                        >
+                          <KeyRound className="h-3 w-3" /> Reset
+                        </button>
+                      )}
                       {!isPrimaryTarget && !isSelf && (
                         <>
                           <button
@@ -1428,10 +1443,13 @@ export const SecuritySettingsSection: React.FC<{
   const [loginHistory, setLoginHistory] = useState<LoginHistoryEntry[]>([]);
   const [sessions, setSessions] = useState<UserSessionEntry[]>([]);
   const [loadingAudit, setLoadingAudit] = useState(false);
+  const currentSessionId = getOrCreateLocalSessionId();
 
   const loadAudit = useCallback(async () => {
     setLoadingAudit(true);
     try {
+      // Automatically clean up login history entries older than 24 hours
+      await pruneExpiredLoginHistory();
       const [lh, sess] = await Promise.all([fetchLoginHistory(50), fetchActiveSessions(50)]);
       setLoginHistory(lh);
       setSessions(sess);
@@ -1475,7 +1493,11 @@ export const SecuritySettingsSection: React.FC<{
     try {
       await terminateUserSession(id);
       setSessions((prev) => prev.filter((s) => s.id !== id));
-      onNotify('Session record terminated');
+      onNotify(
+        id === currentSessionId
+          ? 'Current session removed — logging out…'
+          : 'Device session removed — remote device automatically logged out.'
+      );
     } catch (err) {
       onNotify(formatFirestoreWriteError(err));
     }
@@ -1621,26 +1643,36 @@ export const SecuritySettingsSection: React.FC<{
               </tr>
             </thead>
             <tbody className="divide-y divide-[#edf2f7]">
-              {sessions.map((s) => (
-                <tr key={s.id}>
-                  <td className="px-3 py-2">
-                    <div className="font-bold text-[#1e293b]">{s.userName || s.userEmail}</div>
-                    <div className="text-[11px] text-[#64748b]">{s.userRole}</div>
-                  </td>
-                  <td className="px-3 py-2 text-[#475569]">{s.device}</td>
-                  <td className="px-3 py-2 capitalize text-[#475569]">{s.branch || 'gursahaiganj'}</td>
-                  <td className="px-3 py-2 text-[#475569]">{formatFirestoreDate(s.lastSeenAt)}</td>
-                  <td className="px-3 py-2 text-right">
-                    <button
-                      type="button"
-                      onClick={() => handleKillSession(s.id)}
-                      className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
-                    >
-                      Remove
-                    </button>
-                  </td>
-                </tr>
-              ))}
+              {sessions.map((s) => {
+                const isThisDevice = s.id === currentSessionId;
+                return (
+                  <tr key={s.id} className={isThisDevice ? 'bg-[#f4f8ff]' : ''}>
+                    <td className="px-3 py-2">
+                      <div className="flex flex-wrap items-center gap-1.5 font-bold text-[#1e293b]">
+                        <span>{s.userName || s.userEmail || 'User'}</span>
+                        {isThisDevice && (
+                          <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-700">
+                            This Device
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-[#64748b]">{s.userRole}</div>
+                    </td>
+                    <td className="px-3 py-2 text-[#475569]">{s.device}</td>
+                    <td className="px-3 py-2 capitalize text-[#475569]">{s.branch || 'gursahaiganj'}</td>
+                    <td className="px-3 py-2 text-[#475569]">{formatFirestoreDate(s.lastSeenAt)}</td>
+                    <td className="px-3 py-2 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleKillSession(s.id)}
+                        className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
               {sessions.length === 0 && (
                 <tr>
                   <td colSpan={5} className="px-3 py-5 text-center text-[#64748b]">
@@ -1653,9 +1685,14 @@ export const SecuritySettingsSection: React.FC<{
         </div>
       </div>
 
-      {/* Login History */}
+      {/* Login History (Auto-cleared after 24 hours) */}
       <div className="rounded-2xl border border-[#e6ecf2] bg-white p-4 space-y-3">
-        <h4 className="text-sm font-extrabold text-[#1e293b]">Login History (Immutable)</h4>
+        <div>
+          <h4 className="m-0 text-sm font-extrabold text-[#1e293b]">Login History (Last 24 Hours)</h4>
+          <p className="m-0 mt-0.5 text-[11px] text-[#64748b]">
+            Sirf pichhle 24 ghante ki login history rakhi jaati hai; purani entries auto-delete ho jaati hain.
+          </p>
+        </div>
         <div className="overflow-x-auto rounded-xl border border-[#e6ecf2]">
           <table className="w-full min-w-[600px] text-left text-xs">
             <thead className="bg-[#f4f7fb] font-bold text-[#5b697a]">
@@ -1671,8 +1708,12 @@ export const SecuritySettingsSection: React.FC<{
               {loginHistory.map((h) => (
                 <tr key={h.id}>
                   <td className="px-3 py-2">
-                    <div className="font-bold text-[#1e293b]">{h.userName || h.userEmail}</div>
-                    <div className="text-[11px] text-[#64748b]">{h.userEmail}</div>
+                    <div className="font-bold text-[#1e293b]">{h.userName || h.userEmail || 'User'}</div>
+                    <div className="text-[11px] text-[#64748b]">
+                      {h.userEmail && !isSyntheticMobileEmail(h.userEmail)
+                        ? h.userEmail
+                        : 'Mobile login'}
+                    </div>
                   </td>
                   <td className="px-3 py-2 font-semibold text-[#334155]">{h.method}</td>
                   <td className="px-3 py-2 text-[#475569]">{h.device}</td>
@@ -1683,7 +1724,7 @@ export const SecuritySettingsSection: React.FC<{
               {loginHistory.length === 0 && (
                 <tr>
                   <td colSpan={5} className="px-3 py-5 text-center text-[#64748b]">
-                    {loadingAudit ? 'Loading login history…' : 'No login entries recorded yet.'}
+                    {loadingAudit ? 'Loading login history…' : 'No logins recorded in the last 24 hours.'}
                   </td>
                 </tr>
               )}

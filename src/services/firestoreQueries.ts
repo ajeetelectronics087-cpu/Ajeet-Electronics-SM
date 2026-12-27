@@ -743,7 +743,9 @@ export async function fetchHistoryPage(opts: {
   branch: BranchId;
   type?: '' | 'IN' | 'OUT';
   category?: string;
-  dateScope?: '' | 'today' | 'month';
+  dateScope?: '' | 'today' | 'month' | 'custom';
+  customFrom?: string;
+  customTo?: string;
   payment?: '' | 'pending';
   search?: string;
   page: number;
@@ -756,6 +758,12 @@ export async function fetchHistoryPage(opts: {
   const colRef = collection(db, 'history');
   const today = todayISO();
   const monthStart = `${today.slice(0, 7)}-01`;
+  const rangeFrom =
+    opts.dateScope === 'custom' && opts.customFrom ? opts.customFrom : '';
+  const rangeTo =
+    opts.dateScope === 'custom' && opts.customTo ? opts.customTo : '';
+  const normFrom = rangeFrom && rangeTo ? (rangeFrom <= rangeTo ? rangeFrom : rangeTo) : rangeFrom || rangeTo;
+  const normTo = rangeFrom && rangeTo ? (rangeFrom <= rangeTo ? rangeTo : rangeFrom) : rangeTo || rangeFrom;
 
   const buildConstraints = (): QueryConstraint[] => {
     const c: QueryConstraint[] = [where('branch', '==', opts.branch)];
@@ -768,6 +776,8 @@ export async function fetchHistoryPage(opts: {
       c.push(where('date', '==', today));
     } else if (opts.dateScope === 'month') {
       c.push(where('date', '>=', monthStart));
+    } else if (opts.dateScope === 'custom' && normFrom && normTo) {
+      c.push(where('date', '>=', normFrom), where('date', '<=', normTo));
     }
     if (primaryToken) {
       c.push(where('searchTokens', 'array-contains', primaryToken));
@@ -854,6 +864,12 @@ export async function fetchHistoryPage(opts: {
     if (opts.category) list = list.filter((h) => h.category === opts.category);
     if (opts.dateScope === 'today') list = list.filter((h) => h.date === today);
     if (opts.dateScope === 'month') list = list.filter((h) => (h.date || '').startsWith(today.slice(0, 7)));
+    if (opts.dateScope === 'custom' && normFrom && normTo) {
+      list = list.filter((h) => {
+        const d = h.date || '';
+        return d >= normFrom && d <= normTo;
+      });
+    }
     if (opts.payment === 'pending') {
       list = list.filter((h) => h.paymentStatus === 'Pending' || h.paymentStatus === 'Partial');
     }
@@ -1899,7 +1915,7 @@ export async function fetchDashboardPeriodTotals(opts: {
     periodTotalsCache.set(cacheKey, { ts: Date.now(), totals });
     return totals;
   } catch (err) {
-    if (!isMissingIndexError(err)) throw err;
+    console.info('Falling back to bounded date-scoped history query for dashboard totals.', err);
     let snap: QuerySnapshot<DocumentData>;
     try {
       snap = await getDocs(

@@ -17,6 +17,7 @@ import {
   ChevronDown,
   ChevronUp,
   Delete,
+  Eye,
   Pencil,
   Plus,
   RefreshCw,
@@ -248,6 +249,7 @@ export const QuotationPage: React.FC<{
   const [loadingQuotes, setLoadingQuotes] = useState(false);
   const [savingQuote, setSavingQuote] = useState(false);
   const [confirmDeleteQuote, setConfirmDeleteQuote] = useState<SavedQuotation | null>(null);
+  const [viewingQuote, setViewingQuote] = useState<SavedQuotation | null>(null);
   const [deletingQuoteId, setDeletingQuoteId] = useState<string | null>(null);
 
   const loadSavedQuotes = useCallback(async () => {
@@ -602,6 +604,9 @@ export const QuotationPage: React.FC<{
       if (editingQuoteId === target.id) {
         setEditingQuoteId(null);
       }
+      if (viewingQuote?.id === target.id) {
+        setViewingQuote(null);
+      }
       setConfirmDeleteQuote(null);
       onNotify(`Deleted quotation ${target.quoteNo}.`);
     } catch (err) {
@@ -662,11 +667,20 @@ export const QuotationPage: React.FC<{
       pdf.rect(left + width / 2, y, width / 2, 24, 'S');
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(10);
-      pdf.text('Customer Details:', left + 3, y + 5.5);
+      pdf.text(
+        quoteType === 'Vendor' ? 'Vendor Details:' : 'Customer Details:',
+        left + 3,
+        y + 5.5
+      );
       pdf.text('Shipping Address:', left + width / 2 + 3, y + 5.5);
       pdf.setFont('helvetica', 'normal');
       pdf.setFontSize(9.5);
-      pdf.text(`Name: ${party.trim()}`, left + 3, y + 11, { maxWidth: 88 });
+      pdf.text(
+        `${quoteType === 'Vendor' ? 'Vendor Name' : 'Customer Name'}: ${party.trim()}`,
+        left + 3,
+        y + 11,
+        { maxWidth: 88 }
+      );
       pdf.text(`Mob: ${mobile || '—'}`, left + 3, y + 16.5);
       if (gstin.trim()) {
         pdf.text(`GSTIN: ${gstin.trim()}`, left + 3, y + 21.8);
@@ -901,12 +915,13 @@ export const QuotationPage: React.FC<{
         </div>
         <div>
           <label className="mb-1.5 block text-[13px] font-bold text-[#475569]">
-            Customer / Vendor Name *
+            {quoteType === 'Vendor' ? 'Vendor Name *' : 'Customer Name *'}
           </label>
           <input
             required
             value={party}
             onChange={(e) => setParty(e.target.value)}
+            placeholder={quoteType === 'Vendor' ? 'Enter vendor name' : 'Enter customer name'}
             className="w-full rounded-[11px] border border-[#dfe5ed] px-3 py-2.5 text-sm"
           />
         </div>
@@ -1452,7 +1467,18 @@ export const QuotationPage: React.FC<{
                     {q.quoteDate.includes('-') ? q.quoteDate.split('-').reverse().join('/') : q.quoteDate}
                   </td>
                   <td className="px-3.5 py-2.5">
-                    <div className="font-bold text-[#1e293b]">{q.party}</div>
+                    <div className="flex flex-wrap items-center gap-1.5 font-bold text-[#1e293b]">
+                      <span>{q.party}</span>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                          q.quoteType === 'Vendor'
+                            ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                            : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                        }`}
+                      >
+                        {q.quoteType === 'Vendor' ? 'Vendor' : 'Customer'}
+                      </span>
+                    </div>
                     {q.gstin && <div className="text-[11px] text-[#64748b]">GSTIN: {q.gstin}</div>}
                   </td>
                   <td className="px-3.5 py-2.5 text-[#475569]">{getBranchShortLabel(q.branch)}</td>
@@ -1461,6 +1487,14 @@ export const QuotationPage: React.FC<{
                   </td>
                   <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
                     <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setViewingQuote(q)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#d6dfe9] bg-white px-2.5 py-1 text-[11px] font-bold text-[#334155] hover:bg-[#f1f5f9]"
+                      >
+                        <Eye className="h-3 w-3" />
+                        View
+                      </button>
                       <button
                         type="button"
                         onClick={() => handleLoadQuoteForEdit(q)}
@@ -1711,13 +1745,16 @@ export const QuotationPage: React.FC<{
                 <div>GSTIN: {effectiveCompany.gst}</div>
                 <div>Quotation# {quoteNo}</div>
                 <div>Date: {formattedDate}</div>
+                <div>For: {quoteType}</div>
               </div>
             </div>
 
             <div className="grid grid-cols-2 border-[1.5px] border-t-0 border-[#111] text-xs leading-relaxed">
               <div className="p-2.5">
-                <b>Customer Details:</b>
-                <div>Name: {party}</div>
+                <b>{quoteType === 'Vendor' ? 'Vendor Details:' : 'Customer Details:'}</b>
+                <div>
+                  {quoteType === 'Vendor' ? 'Vendor Name' : 'Customer Name'}: {party}
+                </div>
                 <div>Mob: {mobile || '—'}</div>
                 {gstin.trim() && <div>GSTIN: {gstin.trim()}</div>}
               </div>
@@ -1831,6 +1868,204 @@ export const QuotationPage: React.FC<{
           </div>
         </div>
       )}
+
+      {viewingQuote && (() => {
+        const vRows = (viewingQuote.rows || []).map((r, i) => {
+          const eff = r.rate * (1 - (r.discountPct || 0) / 100);
+          const base = eff * (r.qty || 0);
+          const tax = (base * (r.gst || 0)) / 100;
+          return { ...r, id: i + 1, effectiveRate: eff, base, tax, total: base + tax };
+        });
+        const vBase = vRows.reduce((s, r) => s + r.base, 0);
+        const vGrand = vRows.reduce((s, r) => s + r.total, 0);
+        const vSlabs = [...new Set(vRows.filter((r) => r.gst > 0).map((r) => r.gst))].sort((a, b) => a - b);
+        const vDate = viewingQuote.quoteDate.includes('-')
+          ? viewingQuote.quoteDate.split('-').reverse().join('/')
+          : viewingQuote.quoteDate;
+        const vIsVendor = viewingQuote.quoteType === 'Vendor';
+        const vCompany = {
+          name: company.name || DEFAULT_COMPANY_PROFILE.name,
+          address:
+            viewingQuote.branch === 'kanpur'
+              ? company.kanpurAddress || DEFAULT_COMPANY_PROFILE.kanpurAddress || company.address || DEFAULT_COMPANY_PROFILE.address
+              : company.address || DEFAULT_COMPANY_PROFILE.address,
+          phone:
+            viewingQuote.branch === 'kanpur'
+              ? company.kanpurPhone || DEFAULT_COMPANY_PROFILE.kanpurPhone || company.phone || DEFAULT_COMPANY_PROFILE.phone
+              : company.phone || DEFAULT_COMPANY_PROFILE.phone,
+          email: company.email || DEFAULT_COMPANY_PROFILE.email,
+          gst: company.gst || DEFAULT_COMPANY_PROFILE.gst,
+          branchLabel: getBranchLabel(viewingQuote.branch),
+        };
+        return (
+          <div
+            className="fixed inset-0 z-[100001] overflow-auto bg-slate-900/70 p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setViewingQuote(null);
+            }}
+          >
+            <div className="ae-quote-paper mx-auto max-w-[205mm] rounded-xl bg-white p-6 text-[#111] shadow-2xl">
+              <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="rounded-lg bg-[#347ee8] px-4 py-2 text-xs font-bold text-white hover:bg-[#276ad1]"
+                  >
+                    Print / Save PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = viewingQuote;
+                      setViewingQuote(null);
+                      handleLoadQuoteForEdit(target);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#cfe0f7] bg-[#eef5ff] px-3.5 py-2 text-xs font-bold text-[#1d4ed8] hover:bg-[#dcebff]"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    Edit Quotation
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setViewingQuote(null)}
+                  className="rounded-lg bg-[#e9eef7] px-4 py-2 text-xs font-bold text-[#26364b]"
+                >
+                  Close View
+                </button>
+              </div>
+
+              <div className="border-[1.5px] border-[#111] p-3 grid grid-cols-[28mm_1fr_44mm] items-center">
+                <img src="/assets/logo.png" alt="Logo" className="h-[24mm] w-[28mm] object-contain" />
+                <div className="text-center">
+                  <h1 className="m-0 text-xl font-extrabold text-[#6d252b]">
+                    {vCompany.name.toUpperCase()}
+                  </h1>
+                  <p className="m-0 text-xs">{vCompany.address}</p>
+                  <p className="m-0 text-xs">
+                    Mob: {vCompany.phone} | {vCompany.branchLabel}
+                  </p>
+                  <p className="m-0 text-xs">Email Id : {vCompany.email}</p>
+                </div>
+                <div className="text-right text-xs leading-relaxed">
+                  <div>GSTIN: {vCompany.gst}</div>
+                  <div>Quotation# {viewingQuote.quoteNo}</div>
+                  <div>Date: {vDate}</div>
+                  <div>For: {viewingQuote.quoteType}</div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 border-[1.5px] border-t-0 border-[#111] text-xs leading-relaxed">
+                <div className="p-2.5">
+                  <b>{vIsVendor ? 'Vendor Details:' : 'Customer Details:'}</b>
+                  <div>
+                    {vIsVendor ? 'Vendor Name' : 'Customer Name'}: {viewingQuote.party}
+                  </div>
+                  <div>Mob: {viewingQuote.phone || '—'}</div>
+                  {viewingQuote.gstin?.trim() && <div>GSTIN: {viewingQuote.gstin.trim()}</div>}
+                </div>
+                <div className="border-l border-[#111] p-2.5">
+                  <b>Shipping Address:</b>
+                  <div>{viewingQuote.address || '—'}</div>
+                  <div>Place of Supply: {viewingQuote.place || '—'}</div>
+                </div>
+              </div>
+
+              <div className="border-[1.5px] border-t-0 border-[#111] bg-[#8797a9] py-1.5 text-center text-base font-bold">
+                QUOTATION
+              </div>
+
+              <table className="w-full border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[#dce2e9]">
+                    {['SR', 'ITEM', 'UNIT', 'RATE/ITEM', 'QTY', 'TAXABLE VALUE', 'GST', 'AMOUNT'].map((h) => (
+                      <th key={h} className="border border-[#111] p-1.5 text-center">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {vRows.map((r, i) => (
+                    <tr key={r.id}>
+                      <td className="border border-[#111] p-1.5 text-center">{i + 1}</td>
+                      <td className="border border-[#111] p-1.5">{r.desc}</td>
+                      <td className="border border-[#111] p-1.5 text-center">{r.unit || 'NOS'}</td>
+                      <td className="border border-[#111] p-1.5 text-right tabular-nums">
+                        {r.effectiveRate.toFixed(2)}
+                      </td>
+                      <td className="border border-[#111] p-1.5 text-center">{r.qty}</td>
+                      <td className="border border-[#111] p-1.5 text-right tabular-nums">
+                        {r.base.toFixed(2)}
+                      </td>
+                      <td className="border border-[#111] p-1.5 text-center">{r.gst}%</td>
+                      <td className="border border-[#111] p-1.5 text-right tabular-nums">
+                        {r.total.toFixed(2)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              <div className="flex justify-end text-xs">
+                <div className="w-[86mm] border border-t-0 border-[#111]">
+                  <div className="flex justify-between border-b border-[#aaa] px-2.5 py-1.5 font-bold">
+                    <span>Taxable Amount</span>
+                    <span className="tabular-nums">{vBase.toFixed(2)}</span>
+                  </div>
+                  {vSlabs.map((rate) => {
+                    const slabBase = vRows.filter((r) => r.gst === rate).reduce((s, r) => s + r.base, 0);
+                    const halfTax = (slabBase * rate) / 200;
+                    return (
+                      <React.Fragment key={rate}>
+                        <div className="flex justify-between border-b border-[#aaa] px-2.5 py-1">
+                          <span>SGST {(rate / 2).toFixed(2)}%</span>
+                          <span className="tabular-nums">{halfTax.toFixed(2)}</span>
+                        </div>
+                        <div className="flex justify-between border-b border-[#aaa] px-2.5 py-1">
+                          <span>CGST {(rate / 2).toFixed(2)}%</span>
+                          <span className="tabular-nums">{halfTax.toFixed(2)}</span>
+                        </div>
+                      </React.Fragment>
+                    );
+                  })}
+                  <div className="flex justify-between bg-[#82b957] px-2.5 py-2 text-sm font-bold">
+                    <span>GRAND TOTAL</span>
+                    <span className="tabular-nums">{vGrand.toFixed(2)}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-3 text-center text-sm font-bold">
+                Total amount in words: INR {numberToWordsINR(Math.round(vGrand))} Only.
+              </div>
+
+              <div className="mt-6 flex items-end justify-between text-xs leading-relaxed">
+                <div>
+                  <h4 className="m-0 mb-1 text-sm font-bold underline">Vendor Bank Details :</h4>
+                  <div>Bank Name: {BANK_DETAILS.name}</div>
+                  <div>Account Holder Name: {BANK_DETAILS.holder}</div>
+                  <div>Account Number: {BANK_DETAILS.account}</div>
+                  <div>IFSC Code: {BANK_DETAILS.ifsc}</div>
+                  <div>Branch: {BANK_DETAILS.branch}</div>
+                </div>
+                <div className="w-48 text-center">
+                  <div className="border-t border-[#333] pt-1 font-semibold">Authorized Signatory</div>
+                </div>
+              </div>
+
+              <div className="mt-6 text-xs leading-relaxed">
+                <h4 className="m-0 mb-1 text-sm font-bold underline">Term &amp; Conditions</h4>
+                <div><b>Payment:</b> 100% advance against the quotation.</div>
+                <div><b>Taxes:</b> All applicable taxes are included in the quoted amount.</div>
+                <div><b>Installation Timeline:</b> Plant installation will be completed within 10 to 15 days from the date of payment.</div>
+                <div><b>Validity:</b> This quotation is valid for 30 days from the date of issue.</div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

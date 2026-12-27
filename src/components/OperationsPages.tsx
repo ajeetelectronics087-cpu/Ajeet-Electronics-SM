@@ -38,7 +38,9 @@ import { PaginationControls } from './PaginationControls';
 export interface HistoryQuickFilter {
   type: '' | 'IN' | 'OUT';
   category: string;
-  dateScope?: '' | 'today' | 'month';
+  dateScope?: '' | 'today' | 'month' | 'custom';
+  customFrom?: string;
+  customTo?: string;
   payment?: '' | 'pending';
 }
 
@@ -209,6 +211,8 @@ export const HistoryPage: React.FC<{
     quickFilter.type,
     quickFilter.category,
     quickFilter.dateScope,
+    quickFilter.customFrom,
+    quickFilter.customTo,
     quickFilter.payment,
     debouncedSearch,
     pageSize,
@@ -223,6 +227,8 @@ export const HistoryPage: React.FC<{
       type: quickFilter.type,
       category: quickFilter.category,
       dateScope: quickFilter.dateScope,
+      customFrom: quickFilter.customFrom,
+      customTo: quickFilter.customTo,
       payment: quickFilter.payment,
       search: debouncedSearch,
       page,
@@ -251,6 +257,8 @@ export const HistoryPage: React.FC<{
     quickFilter.type,
     quickFilter.category,
     quickFilter.dateScope,
+    quickFilter.customFrom,
+    quickFilter.customTo,
     quickFilter.payment,
     debouncedSearch,
     page,
@@ -261,6 +269,11 @@ export const HistoryPage: React.FC<{
   const hasActiveFilter = Boolean(
     quickFilter.type || quickFilter.category || quickFilter.dateScope || quickFilter.payment
   );
+
+  const customRangeHeadingSuffix =
+    quickFilter.dateScope === 'custom' && (quickFilter.customFrom || quickFilter.customTo)
+      ? ` (${quickFilter.customFrom || 'Start'} to ${quickFilter.customTo || 'Today'})`
+      : '';
 
   const pageHeading =
     quickFilter.payment === 'pending'
@@ -273,9 +286,13 @@ export const HistoryPage: React.FC<{
             ? 'Monthly Sales (Outward) Details'
             : quickFilter.dateScope === 'month' && quickFilter.type === 'IN'
               ? 'Monthly Purchase (Inward) Details'
-              : quickFilter.category
-                ? `${quickFilter.category} — ${quickFilter.type === 'IN' ? 'Inward' : quickFilter.type === 'OUT' ? 'Outward' : 'All'} History`
-                : 'Stock Transaction History';
+              : quickFilter.dateScope === 'custom' && quickFilter.type === 'OUT'
+                ? `Custom Sales (Outward)${customRangeHeadingSuffix}`
+                : quickFilter.dateScope === 'custom' && quickFilter.type === 'IN'
+                  ? `Custom Purchase (Inward)${customRangeHeadingSuffix}`
+                  : quickFilter.category
+                    ? `${quickFilter.category} — ${quickFilter.type === 'IN' ? 'Inward' : quickFilter.type === 'OUT' ? 'Outward' : 'All'} History`
+                    : 'Stock Transaction History';
 
   const displayCount = totalItems ?? rows.length;
   const pageQty = rows.reduce((s, x) => s + (Number(x.qty) || 0), 0);

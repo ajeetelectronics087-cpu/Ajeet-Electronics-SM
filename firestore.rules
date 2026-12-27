@@ -240,7 +240,7 @@ service cloud.firestore {
     }
 
     // =========================================================================
-    // Security: Login History (Immutable) & Active User Sessions
+    // Security: Login History (24h retention) & Active User Sessions
     // =========================================================================
     match /loginHistory/{entryId} {
       allow get, list: if isAdmin() || (isSignedIn() && resource.data.userUid == request.auth.uid);
@@ -254,15 +254,19 @@ service cloud.firestore {
         && request.resource.data.device is string
         && request.resource.data.device.size() <= 200
         && request.resource.data.timestamp == request.time;
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isAdmin();
     }
 
     match /userSessions/{sessionId} {
-      allow get, list: if isAdmin() || (isSignedIn() && resource.data.userUid == request.auth.uid);
-      allow create, update: if isSignedIn()
+      allow get: if isAdmin() || (isSignedIn() && (resource == null || resource.data.userUid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userUid == request.auth.uid);
+      allow create, update: if isAdmin() || (
+        isSignedIn()
         && request.resource.data.userUid == request.auth.uid
         && request.resource.data.device is string
-        && request.resource.data.device.size() <= 200;
+        && request.resource.data.device.size() <= 200
+      );
       allow delete: if isAdmin() || (isSignedIn() && resource.data.userUid == request.auth.uid);
     }
 

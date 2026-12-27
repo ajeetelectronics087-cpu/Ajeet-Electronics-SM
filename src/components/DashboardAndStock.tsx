@@ -176,6 +176,8 @@ export type DashboardMetricPage =
   | 'todayPurchase'
   | 'monthlySales'
   | 'monthlyPurchase'
+  | 'customSales'
+  | 'customPurchase'
   | 'pendingPayments';
 
 type DateScopePreset = 'today' | 'month' | '30d' | 'all' | 'custom';
@@ -194,7 +196,10 @@ export const DashboardPage: React.FC<{
   onRefresh?: () => Promise<void>;
   onNavigate: (page: PageId) => void;
   onOpenCategory: (category: ProductCategory) => void;
-  onOpenMetricPage: (metric: DashboardMetricPage) => void;
+  onOpenMetricPage: (
+    metric: DashboardMetricPage,
+    range?: { customFrom?: string; customTo?: string }
+  ) => void;
 }> = ({
   branch,
   branchStats,
@@ -303,6 +308,7 @@ export const DashboardPage: React.FC<{
     }
 
     let cancelled = false;
+    setPeriodTotals(null);
     setPeriodLoading(true);
     void fetchDashboardPeriodTotals({
       branch,
@@ -317,11 +323,12 @@ export const DashboardPage: React.FC<{
       })
       .catch(() => {
         if (!cancelled) {
+          // Never fall back to Monthly figures when a custom/30d/all query fails
           setPeriodTotals({
-            salesQty: s.monthOutQty,
-            salesAmt: s.monthOutAmt,
-            purchaseQty: s.monthInQty,
-            purchaseAmt: s.monthInAmt,
+            salesQty: 0,
+            salesAmt: 0,
+            purchaseQty: 0,
+            purchaseAmt: 0,
           });
         }
       })
@@ -532,10 +539,11 @@ export const DashboardPage: React.FC<{
     [monthlySeries]
   );
 
-  const activeSalesVal = periodTotals ? periodTotals.salesAmt : s.monthOutAmt;
-  const activeSalesQty = periodTotals ? periodTotals.salesQty : s.monthOutQty;
-  const activePurchaseVal = periodTotals ? periodTotals.purchaseAmt : s.monthInAmt;
-  const activePurchaseQty = periodTotals ? periodTotals.purchaseQty : s.monthInQty;
+  const isCustomScope = dateScope === 'custom';
+  const activeSalesVal = periodTotals ? periodTotals.salesAmt : 0;
+  const activeSalesQty = periodTotals ? periodTotals.salesQty : 0;
+  const activePurchaseVal = periodTotals ? periodTotals.purchaseAmt : 0;
+  const activePurchaseQty = periodTotals ? periodTotals.purchaseQty : 0;
 
   const alertTotalPages =
     alertTotal !== null ? Math.max(1, Math.ceil(alertTotal / 5)) : Math.max(alertPage + (alertHasNext ? 1 : 0), 1);
@@ -787,8 +795,15 @@ export const DashboardPage: React.FC<{
                   type="date"
                   aria-label="From date"
                   value={customFrom}
-                  max={customTo || today}
-                  onChange={(e) => setCustomFrom(e.target.value)}
+                  max={today}
+                  onChange={(e) => {
+                    const nextFrom = e.target.value;
+                    if (!nextFrom) return;
+                    setCustomFrom(nextFrom);
+                    if (customTo && nextFrom > customTo) {
+                      setCustomTo(nextFrom);
+                    }
+                  }}
                   className="w-full min-w-0 rounded border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-[#0f2444] focus:border-[#347ee8] focus:outline-none sm:w-auto"
                 />
                 <span className="text-center text-[11px] font-bold text-slate-500">to</span>
@@ -796,9 +811,15 @@ export const DashboardPage: React.FC<{
                   type="date"
                   aria-label="To date"
                   value={customTo}
-                  min={customFrom || undefined}
                   max={today}
-                  onChange={(e) => setCustomTo(e.target.value)}
+                  onChange={(e) => {
+                    const nextTo = e.target.value;
+                    if (!nextTo) return;
+                    setCustomTo(nextTo);
+                    if (customFrom && nextTo < customFrom) {
+                      setCustomFrom(nextTo);
+                    }
+                  }}
                   className="w-full min-w-0 rounded border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-[#0f2444] focus:border-[#347ee8] focus:outline-none sm:w-auto"
                 />
               </div>
@@ -881,8 +902,12 @@ export const DashboardPage: React.FC<{
         </div>
       </div>
 
-      {/* Primary KPI Grid (2-col on mobile, 6-col on wide desktop) */}
-      <div className="grid grid-cols-2 items-stretch gap-2.5 sm:gap-3.5 lg:grid-cols-3 xl:grid-cols-6">
+      {/* Primary KPI Grid (when Custom Date is active, show strictly Custom Date Sales & Purchase alongside stock snapshot) */}
+      <div
+        className={`grid grid-cols-2 items-stretch gap-2.5 sm:gap-3.5 ${
+          isCustomScope ? 'lg:grid-cols-4' : 'lg:grid-cols-3 xl:grid-cols-6'
+        }`}
+      >
         {/* 1. Total Products */}
         <button
           type="button"
@@ -933,57 +958,67 @@ export const DashboardPage: React.FC<{
           </div>
         </button>
 
-        {/* 3. Today's Sales */}
-        <button
-          type="button"
-          onClick={() => onOpenMetricPage('todaySales')}
-          className="group flex h-full flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-3 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#3b82f6] hover:shadow-[0_6px_16px_rgba(37,99,235,0.09)] sm:p-4"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#ecfdf5] text-[#15803d]">
-              <ArrowUpRight className="h-4.5 w-4.5" />
+        {/* 3. Today's Sales (hidden during Custom Date so only custom date numbers show) */}
+        {!isCustomScope && (
+          <button
+            type="button"
+            onClick={() => onOpenMetricPage('todaySales')}
+            className="group flex h-full flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-3 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#3b82f6] hover:shadow-[0_6px_16px_rgba(37,99,235,0.09)] sm:p-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#ecfdf5] text-[#15803d]">
+                <ArrowUpRight className="h-4.5 w-4.5" />
+              </div>
+              <span className="text-[11px] font-semibold tabular-nums text-slate-500 group-hover:text-[#1d4ed8]">
+                {s.todayOutQty.toLocaleString('en-IN')} Units
+              </span>
             </div>
-            <span className="text-[11px] font-semibold tabular-nums text-slate-500 group-hover:text-[#1d4ed8]">
-              {s.todayOutQty.toLocaleString('en-IN')} Units
-            </span>
-          </div>
-          <div className="mt-3">
-            <div className="text-xs font-semibold text-slate-500">Today&apos;s Sales</div>
-            <div className="mt-1 text-xl sm:text-2xl font-bold tracking-tight tabular-nums text-[#0f2444] truncate">
-              {s.todayOutAmt > 0 ? formatINR(s.todayOutAmt) : `${s.todayOutQty.toLocaleString('en-IN')} Units`}
+            <div className="mt-3">
+              <div className="text-xs font-semibold text-slate-500">Today&apos;s Sales</div>
+              <div className="mt-1 text-xl sm:text-2xl font-bold tracking-tight tabular-nums text-[#0f2444] truncate">
+                {s.todayOutAmt > 0 ? formatINR(s.todayOutAmt) : `${s.todayOutQty.toLocaleString('en-IN')} Units`}
+              </div>
+              <div className="mt-1 text-[11px] font-medium text-[#1d4ed8]">View Sales →</div>
             </div>
-            <div className="mt-1 text-[11px] font-medium text-[#1d4ed8]">View Sales →</div>
-          </div>
-        </button>
+          </button>
+        )}
 
-        {/* 4. Today's Purchase */}
-        <button
-          type="button"
-          onClick={() => onOpenMetricPage('todayPurchase')}
-          className="group flex h-full flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-3 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#3b82f6] hover:shadow-[0_6px_16px_rgba(37,99,235,0.09)] sm:p-4"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#eff6ff] text-[#2563eb]">
-              <ArrowDownLeft className="h-4.5 w-4.5" />
+        {/* 4. Today's Purchase (hidden during Custom Date so only custom date numbers show) */}
+        {!isCustomScope && (
+          <button
+            type="button"
+            onClick={() => onOpenMetricPage('todayPurchase')}
+            className="group flex h-full flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-3 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#3b82f6] hover:shadow-[0_6px_16px_rgba(37,99,235,0.09)] sm:p-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#eff6ff] text-[#2563eb]">
+                <ArrowDownLeft className="h-4.5 w-4.5" />
+              </div>
+              <span className="text-[11px] font-semibold tabular-nums text-slate-500 group-hover:text-[#1d4ed8]">
+                {s.todayInQty.toLocaleString('en-IN')} Units
+              </span>
             </div>
-            <span className="text-[11px] font-semibold tabular-nums text-slate-500 group-hover:text-[#1d4ed8]">
-              {s.todayInQty.toLocaleString('en-IN')} Units
-            </span>
-          </div>
-          <div className="mt-3">
-            <div className="text-xs font-semibold text-slate-500">Today&apos;s Purchase</div>
-            <div className="mt-1 text-xl sm:text-2xl font-bold tracking-tight tabular-nums text-[#0f2444] truncate">
-              {s.todayInAmt > 0 ? formatINR(s.todayInAmt) : `${s.todayInQty.toLocaleString('en-IN')} Units`}
+            <div className="mt-3">
+              <div className="text-xs font-semibold text-slate-500">Today&apos;s Purchase</div>
+              <div className="mt-1 text-xl sm:text-2xl font-bold tracking-tight tabular-nums text-[#0f2444] truncate">
+                {s.todayInAmt > 0 ? formatINR(s.todayInAmt) : `${s.todayInQty.toLocaleString('en-IN')} Units`}
+              </div>
+              <div className="mt-1 text-[11px] font-medium text-[#1d4ed8]">View Purchase →</div>
             </div>
-            <div className="mt-1 text-[11px] font-medium text-[#1d4ed8]">View Purchase →</div>
-          </div>
-        </button>
+          </button>
+        )}
 
-        {/* 5. Monthly / Period Sales */}
+        {/* 5. Period / Custom Sales */}
         <button
           type="button"
-          onClick={() => onOpenMetricPage('monthlySales')}
-          className="group flex h-full flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-3 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#3b82f6] hover:shadow-[0_6px_16px_rgba(37,99,235,0.09)] sm:p-4"
+          onClick={() =>
+            isCustomScope
+              ? onOpenMetricPage('customSales', { customFrom, customTo })
+              : onOpenMetricPage('monthlySales')
+          }
+          className={`group flex h-full flex-col justify-between rounded-xl border bg-white p-3 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#3b82f6] hover:shadow-[0_6px_16px_rgba(37,99,235,0.09)] sm:p-4 ${
+            isCustomScope ? 'border-blue-300 ring-1 ring-blue-100' : 'border-slate-200/90'
+          }`}
         >
           <div className="flex items-center justify-between gap-2">
             <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#0f2444] text-white">
@@ -1002,15 +1037,23 @@ export const DashboardPage: React.FC<{
                   ? formatINR(activeSalesVal)
                   : `${activeSalesQty.toLocaleString('en-IN')} Units`}
             </div>
-            <div className="mt-1 text-[11px] font-medium text-[#1d4ed8]">Sales Ledger →</div>
+            <div className="mt-1 text-[11px] font-medium text-[#1d4ed8]">
+              {isCustomScope ? `${dateRangeLabel} →` : 'Sales Ledger →'}
+            </div>
           </div>
         </button>
 
-        {/* 6. Monthly / Period Purchase */}
+        {/* 6. Period / Custom Purchase */}
         <button
           type="button"
-          onClick={() => onOpenMetricPage('monthlyPurchase')}
-          className="group flex h-full flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-3 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#3b82f6] hover:shadow-[0_6px_16px_rgba(37,99,235,0.09)] sm:p-4"
+          onClick={() =>
+            isCustomScope
+              ? onOpenMetricPage('customPurchase', { customFrom, customTo })
+              : onOpenMetricPage('monthlyPurchase')
+          }
+          className={`group flex h-full flex-col justify-between rounded-xl border bg-white p-3 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#3b82f6] hover:shadow-[0_6px_16px_rgba(37,99,235,0.09)] sm:p-4 ${
+            isCustomScope ? 'border-blue-300 ring-1 ring-blue-100' : 'border-slate-200/90'
+          }`}
         >
           <div className="flex items-center justify-between gap-2">
             <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#dbeafe] text-[#1e3a8a]">
@@ -1029,7 +1072,9 @@ export const DashboardPage: React.FC<{
                   ? formatINR(activePurchaseVal)
                   : `${activePurchaseQty.toLocaleString('en-IN')} Units`}
             </div>
-            <div className="mt-1 text-[11px] font-medium text-[#1d4ed8]">Purchase Ledger →</div>
+            <div className="mt-1 text-[11px] font-medium text-[#1d4ed8]">
+              {isCustomScope ? `${dateRangeLabel} →` : 'Purchase Ledger →'}
+            </div>
           </div>
         </button>
       </div>

@@ -59,6 +59,19 @@ export type PageId =
   | 'settings';
 
 export const PRIMARY_ADMIN_EMAIL = 'ajeetelectronics087@gmail.com';
+export const SYNTHETIC_MOBILE_EMAIL_DOMAIN = 'mobile.ajeetelectronics.internal';
+
+export function makeSyntheticMobileEmail(mobile: string): string {
+  const digits = String(mobile || '').replace(/\D/g, '').slice(-10);
+  return `${digits}@${SYNTHETIC_MOBILE_EMAIL_DOMAIN}`;
+}
+
+export function isSyntheticMobileEmail(email?: string | null): boolean {
+  return String(email || '')
+    .trim()
+    .toLowerCase()
+    .endsWith(`@${SYNTHETIC_MOBILE_EMAIL_DOMAIN}`);
+}
 
 export const CATEGORIES: ProductCategory[] = [
   'Solar Panel',
